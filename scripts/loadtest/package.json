@@ -1,0 +1,16 @@
+{
+  "name": "tradeus-loadtest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WebSocket load test for ws-gateway (Socket.IO /prices namespace)",
+  "type": "module",
+  "scripts": {
+    "load": "node ws-load.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.3"
+  }
+}
