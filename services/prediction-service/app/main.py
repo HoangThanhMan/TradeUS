@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.health import router as health_router
 from app.routes import prediction_router
-from app.ml import model_manager
+from app.ml.model_manager import model_manager
 
 
 def setup_logging() -> None:

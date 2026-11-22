@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.ml import model_manager
+from app.ml.model_manager import model_manager
 from app.config import settings
 from app.services import get_sentiment_client
 

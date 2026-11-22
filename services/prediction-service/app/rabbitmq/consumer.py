@@ -14,7 +14,7 @@ from aio_pika import IncomingMessage, ExchangeType
 from app.config import settings
 from app.rabbitmq.connection import RabbitMQConnection
 from app.rabbitmq.schemas import EventType
-from app.ml import model_manager
+from app.ml.model_manager import model_manager
 
 logger = logging.getLogger(__name__)
 
