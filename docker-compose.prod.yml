@@ -287,7 +287,9 @@ services:
     container_name: tradex-web
     <<: *restart-policy
     logging: *default-logging
-    ports:
+    # !override: file dev cũng publish "3000:3000"; compose gộp hai danh sách
+    # ports lại thì 0.0.0.0:3000 vẫn mở và đụng cổng với dòng dưới.
+    ports: !override
       # Loopback only. Users arrive via nginx :80 behind Caddy :443; binding
       # 0.0.0.0 here would let anyone reach http://SERVER_IP:3000 over plain
       # HTTP, bypassing TLS.
