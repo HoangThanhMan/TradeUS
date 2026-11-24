@@ -208,6 +208,7 @@ services:
       AGENT_BACKEND: ${AGENT_BACKEND:-gemini}
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${CHAT_AGENT_GEMINI_MODEL:-gemini-3.5-flash-lite}
     depends_on:
       qdrant:
         condition: service_healthy

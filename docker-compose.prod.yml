@@ -138,7 +138,9 @@ services:
       PREDICTION_SERVICE_URL: http://prediction-service:8002
       SENTIMENT_SERVICE_URL: http://sentiment-service:8001
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      # Biến riêng, không dùng chung GEMINI_MODEL của sentiment-service: chat cần
+      # model nhanh để trả lời trước khi proxy web timeout (60s).
+      GEMINI_MODEL: ${CHAT_AGENT_GEMINI_MODEL:-gemini-3.5-flash-lite}
       # Đổi model embedding là đổi số chiều vector -> phải ingest lại Qdrant với
       # --recreate, không dùng chung collection cũ được.
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-models/gemini-embedding-001}
