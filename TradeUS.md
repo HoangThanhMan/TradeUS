@@ -13,7 +13,7 @@
 | MSSV | Thành viên |
 |---|---|
 | 22120192 | Nguyễn Đăng Long |
-| 22120200 | Hoàng Thanh Mẫn — backend, hạ tầng, CI, đánh giá mô hình ML |
+| 22120200 | Hoàng Thanh Mẫn — backend, hạ tầng, đánh giá mô hình ML |
 | 22120212 | Trần Đức Minh |
 
 ---
@@ -219,19 +219,20 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 
 ---
 
-## 6. Chất lượng: test, CI và các bug đáng kể
+## 6. Chất lượng: test và các bug đáng kể
 
-### CI (GitHub Actions — `.github/workflows/ci.yml`)
+### Test
 
-| Job | Kiểm tra |
-|---|---|
-| `prediction-service` | ruff + pytest (17 test indicator) |
-| `chat-agent-service` | ruff + pytest (57 test, Qdrant embedded + stub embedder) |
-| `sentiment-service` | ruff + pytest (14 test backend) |
-| `user-service` | eslint + jest — lint ở chế độ `continue-on-error` (~494 finding tồn đọng) |
+| Phần | Lệnh | Test |
+|---|---|---|
+| `@tradex/amqp-client` | `npm test` | 8 test reconnect/resubscribe (mock amqplib, fake timers) |
+| `prediction-service` | `pytest tests/test_indicators.py` | 17 test indicator |
+| `chat-agent-service` | `pytest tests` | 58 test (Qdrant embedded + stub embedder) |
+| `sentiment-service` | `pytest tests/test_local_backend.py` | 14 test backend (2 tự skip khi không có torch) |
+| `user-service` | `npx jest` | 1 test |
 
-- Chỉ chạy test **hermetic** (không MongoDB/RabbitMQ/API key/tải model); suite cần hạ tầng bị loại **theo đường dẫn** để thấy rõ cái gì chưa được phủ.
-- Lint chỉ áp cho file mới; eslint gọi trực tiếp vì script npm có `--fix` (CI phải báo cáo, không sửa).
+- Các suite trên đều **hermetic** (không cần MongoDB/RabbitMQ/API key/tải model). Các `tests/test_main.py` cần hạ tầng thật nên phải chạy kèm Docker Compose.
+- Chaos test RabbitMQ: `scripts/loadtest/chaos-rabbit-outage.mjs`, kết quả trước/sau trong `scripts/loadtest/README.md`.
 
 ### Bug tiêu biểu và bài học
 
@@ -242,12 +243,11 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 | 3 | `search_news` embed query đồng bộ trong async handler → 25 s | Chuyển sang `asyncio.to_thread` → **52 ms**. Một lời gọi CPU đồng bộ chặn mọi request khác. |
 | 4 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
 | 5 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
-| 6 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. CI bắt được ngay. |
+| 6 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
 
 ### Chưa có
 
-Integration test liên service, E2E browser test, load test trong CI, metrics/tracing/alerting;
-7/11 service chưa có job CI.
+CI, integration test liên service, E2E browser test, metrics/tracing/alerting.
 
 ---
 
@@ -281,7 +281,6 @@ tạo tài khoản admin, và **thu hồi Gmail app password đã bị lộ**.
 | LLM | Gemini (function calling, sentiment, embeddings) |
 | Hạ tầng | Docker Compose, Nginx (`ip_hash`, rate limit), Caddy (HTTPS prod) |
 | Monorepo | npm workspaces + Turborepo |
-| CI | GitHub Actions (ruff, pytest, eslint, jest) |
 | Nguồn dữ liệu | Binance WebSocket & REST; Yahoo Finance, CryptoNews, Reddit |
 | Thanh toán | VietQR |
 
@@ -290,7 +289,7 @@ tạo tài khoản admin, và **thu hồi Gmail app password đã bị lộ**.
 ## 9. Những điều project **không** khẳng định
 
 - Không giao dịch độ trễ dưới mili-giây, không đặt lệnh thật.
-- Chưa từng phục vụ người dùng thật; không production-ready (thiếu observability, backend tin gateway ngầm định, CI chưa phủ hết).
+- Chưa từng phục vụ người dùng thật; không production-ready (thiếu observability, backend tin gateway ngầm định, chưa có CI).
 - Mô hình ML **không** thắng baseline; dự đoán và sentiment chỉ mang tính tham khảo, không phải lời khuyên tài chính.
 
 ### Hướng phát triển ưu tiên
