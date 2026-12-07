@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "test": "jest"
   },
   "dependencies": {
     "amqplib": "^0.10.4"
@@ -16,7 +17,10 @@
     "@types/amqplib": "^0.10.4",
     "@types/node": "^20.10.6",
     "rimraf": "^5.0.5",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/jest": "^30.0.0",
+    "jest": "^30.0.0",
+    "ts-jest": "^29.2.5"
   },
   "peerDependencies": {
     "@tradex/shared-types": "*"
@@ -28,5 +32,27 @@
     "tradex"
   ],
   "author": "Trade-X Team",
-  "license": "ISC"
+  "license": "ISC",
+  "jest": {
+    "testEnvironment": "node",
+    "roots": [
+      "<rootDir>/test"
+    ],
+    "testRegex": ".*\\.spec\\.ts$",
+    "transform": {
+      "^.+\\.ts$": [
+        "ts-jest",
+        {
+          "tsconfig": {
+            "strict": true,
+            "esModuleInterop": true,
+            "types": [
+              "jest",
+              "node"
+            ]
+          }
+        }
+      ]
+    }
+  }
 }

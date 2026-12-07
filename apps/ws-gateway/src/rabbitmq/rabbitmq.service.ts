@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConsumer, AmqpConfig, AmqpLogger } from '@tradex/amqp-client';
+import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradex/amqp-client';
+import { reconnectPolicy } from './reconnect-policy';
 
 @Injectable()
 export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
@@ -18,10 +19,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       url: this.configService.get<string>('rabbitmq.url', 'amqp://localhost'),
       exchange: this.configService.get<string>('rabbitmq.exchange', 'tradex.prices'),
       exchangeType: this.configService.get<string>('rabbitmq.exchangeType', 'topic') as 'topic',
-      reconnect: {
-        maxAttempts: this.configService.get<number>('reconnect.maxAttempts', 10),
-        intervalMs: this.configService.get<number>('reconnect.intervalMs', 5000),
-      },
+      reconnect: reconnectPolicy(this.configService, this.logger, 'prices consumer'),
     };
 
     const amqpLogger: AmqpLogger = {
@@ -64,6 +62,10 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() {
     await this.consumer.close();
     this.logger.log(`[${this.instanceId}] Disconnected from RabbitMQ`);
+  }
+
+  getBrokerState(): ConnectionState {
+    return this.consumer.getState();
   }
 
   getConsumer(): AmqpConsumer {

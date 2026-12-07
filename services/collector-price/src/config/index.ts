@@ -20,6 +20,12 @@ export interface Config {
     intervalMs: number;
     maxAttempts: number;
   };
+  // RabbitMQ publisher only; `reconnect` above drives the Binance clients.
+  amqpReconnect: {
+    intervalMs: number;
+    maxIntervalMs: number;
+    maxAttempts: number;
+  };
 }
 
 export const config: Config = {
@@ -39,6 +45,11 @@ export const config: Config = {
   reconnect: {
     intervalMs: parseInt(process.env.RECONNECT_INTERVAL_MS || '5000', 10),
     maxAttempts: parseInt(process.env.MAX_RECONNECT_ATTEMPTS || '10', 10),
+  },
+  amqpReconnect: {
+    intervalMs: parseInt(process.env.AMQP_RECONNECT_INTERVAL_MS || '1000', 10),
+    maxIntervalMs: parseInt(process.env.AMQP_RECONNECT_MAX_INTERVAL_MS || '10000', 10),
+    maxAttempts: parseInt(process.env.AMQP_RECONNECT_MAX_ATTEMPTS || '30', 10),
   },
 };
 

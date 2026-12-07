@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConsumer, AmqpConfig, AmqpLogger } from '@tradex/amqp-client';
+import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradex/amqp-client';
+import { reconnectPolicy } from './reconnect-policy';
 import {
   SentimentMessage,
   SentimentResultMessage,
@@ -23,7 +24,6 @@ export class SentimentConsumerService implements OnModuleInit {
   private consumer: AmqpConsumer;
   private readonly config: AmqpConfig;
   private readonly instanceId: string;
-  private isConnected = false;
 
   constructor(private readonly configService: ConfigService) {
     this.instanceId = this.configService.get<string>('instanceId', 'ws-gateway-1');
@@ -35,10 +35,7 @@ export class SentimentConsumerService implements OnModuleInit {
         'sentiment.exchange',
       ),
       exchangeType: 'topic',
-      reconnect: {
-        maxAttempts: this.configService.get<number>('reconnect.maxAttempts', 10),
-        intervalMs: this.configService.get<number>('reconnect.intervalMs', 5000),
-      },
+      reconnect: reconnectPolicy(this.configService, this.logger, 'sentiment consumer'),
     };
 
     const amqpLogger: AmqpLogger = {
@@ -59,7 +56,6 @@ export class SentimentConsumerService implements OnModuleInit {
   private async connect(): Promise<void> {
     try {
       await this.consumer.connect();
-      this.isConnected = true;
       this.logger.log(
         `[${this.instanceId}] Sentiment consumer connected to RabbitMQ`,
       );
@@ -172,7 +168,11 @@ export class SentimentConsumerService implements OnModuleInit {
    * Check if connected to RabbitMQ
    */
   isReady(): boolean {
-    return this.isConnected;
+    return this.consumer.isConnected();
+  }
+
+  getBrokerState(): ConnectionState {
+    return this.consumer.getState();
   }
 
   async onModuleDestroy() {
