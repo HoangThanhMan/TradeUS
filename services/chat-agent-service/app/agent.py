@@ -407,11 +407,23 @@ async def answer(
     if backend == "gemini" and settings.gemini_api_key:
         trace = AgentTrace(backend="gemini")
         try:
-            text = await run_gemini_agent(message, symbol, current_price, trace)
+            # Gemini has no deadline of its own and a slow model can take ~30s
+            # per call. Without this budget the web proxy times out first and
+            # the fallback below never gets a chance to run.
+            text = await asyncio.wait_for(
+                run_gemini_agent(message, symbol, current_price, trace),
+                timeout=settings.gemini_timeout_seconds,
+            )
             if text:
                 return text, trace
             logger.warning("Gemini returned no text; falling back")
             trace.error = "empty response"
+        except TimeoutError:
+            logger.warning(
+                "Gemini exceeded %.0fs budget; falling back to rules",
+                settings.gemini_timeout_seconds,
+            )
+            trace.error = f"timeout after {settings.gemini_timeout_seconds:.0f}s"
         except Exception as exc:  # noqa: BLE001 - degrade, never 500
             logger.error("Gemini agent failed: %s", exc, exc_info=True)
             trace.error = f"{type(exc).__name__}: {exc}"

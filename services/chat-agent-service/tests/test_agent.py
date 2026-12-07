@@ -366,6 +366,26 @@ class TestAgentLoop:
         assert "CONSUMER_SUSPENDED" in (trace.error or "")
         assert text
 
+    def test_falls_back_when_gemini_is_too_slow(self, stub_tools, monkeypatch):
+        """A slow LLM must hit the budget and degrade before the proxy gives up."""
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "agent_backend", "gemini")
+        monkeypatch.setattr(settings, "gemini_api_key", "a-key")
+        monkeypatch.setattr(settings, "gemini_timeout_seconds", 0.05)
+
+        async def hang(*args, **kwargs):
+            await asyncio.sleep(5)
+            return "never returned"
+
+        monkeypatch.setattr("app.agent.run_gemini_agent", hang)
+
+        text, trace = run(answer("what is the sentiment?", "BTCUSDT"))
+
+        assert trace.backend == "rules"
+        assert "timeout" in (trace.error or "")
+        assert "A Real Headline" in text
+
 
 class TestSSEContract:
     """The wire format ChatbotPanel.tsx parses by hand."""

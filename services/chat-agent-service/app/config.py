@@ -74,8 +74,15 @@ class Settings(BaseSettings):
     agent_backend: Literal["gemini", "rules"] = "gemini"
     # gemini-2.0-flash đã bị Google gỡ ("no longer available"). Google gỡ model
     # khá thường xuyên, nên đổi được qua env GEMINI_MODEL mà không cần build lại.
-    gemini_model: str = "gemini-3.6-flash"
+    # flash-lite: ~3-8s cho cả vòng agent; gemini-3.6-flash mất ~60s (quota free
+    # tier 20 req/ngày, dùng chung với sentiment-service, SDK tự retry khi 429).
+    gemini_model: str = "gemini-3.5-flash-lite"
     max_tool_rounds: int = 3
+    # Total wall-clock budget for the whole Gemini loop (every model call plus
+    # tool rounds). Past it the agent drops to the rule-based answer. Must stay
+    # below the web proxy's CHAT_AGENT_TIMEOUT_MS (60s), otherwise the proxy
+    # cuts the stream first and the user gets an error instead of the fallback.
+    gemini_timeout_seconds: float = 45.0
     stream_delay_ms: int = 12  # paces SSE chunks so streaming reads as live
     warmup_on_startup: bool = True  # preload the embedder instead of on request 1
 

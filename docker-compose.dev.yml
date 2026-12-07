@@ -208,6 +208,7 @@ services:
       AGENT_BACKEND: ${AGENT_BACKEND:-gemini}
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${CHAT_AGENT_GEMINI_MODEL:-gemini-3.5-flash-lite}
     depends_on:
       qdrant:
         condition: service_healthy
@@ -417,9 +418,45 @@ services:
       retries: 3
 
   # =============================================================================
+  # Frontend
+  # =============================================================================
+
+  web:
+    build:
+      context: .
+      dockerfile: ./apps/web/Dockerfile
+      # NEXT_PUBLIC_* được nhúng vào bundle lúc BUILD. Cố ý ghi cứng ở đây thay
+      # vì ${...}: .env ở root mang giá trị domain của prod, đọc nó thì bản
+      # local sẽ gọi nhầm sang domain đó. docker-compose.prod.yml ghi đè các arg
+      # này bằng giá trị từ .env.
+      #
+      # API đi qua nginx (:80) chứ không gọi thẳng :3001, để mở app ở
+      # http://localhost hay http://localhost:3000 đều không vướng CORS.
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost/api/v1
+        NEXT_PUBLIC_PRICE_WS_URL: http://localhost/prices
+        NEXT_PUBLIC_ALERT_WS_URL: http://localhost/alerts
+        NEXT_PUBLIC_SENTIMENT_WS_URL: http://localhost/sentiment
+    container_name: tradex-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Chỉ dùng phía server (route /api/chatbot), trình duyệt không thấy.
+      CHAT_AGENT_SERVICE_URL: http://chat-agent-service:8006
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      api-gateway:
+        condition: service_started
+    networks:
+      - tradex-network
+
+  # =============================================================================
   # Load Balancer
   # =============================================================================
-  
+
   nginx:
     build:
       context: ./infra/nginx
