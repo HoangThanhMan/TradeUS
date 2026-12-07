@@ -1,0 +1,148 @@
+{
+  "config": {
+    "targets": [
+      "http://localhost:3102",
+      "http://localhost:3103"
+    ],
+    "namespace": "/prices",
+    "clients": 100,
+    "symbol": "BTCUSDT",
+    "interval": "1m",
+    "amqpUrl": "amqp://guest:***@localhost:5679",
+    "exchange": "tradex.prices",
+    "rate": 10,
+    "container": "tradeus-repro-rabbit",
+    "outageSec": 30,
+    "observeSec": 60,
+    "rabbitApi": "http://localhost:15679",
+    "rabbitAuth": "<redacted>",
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/chaos-after-1.json"
+  },
+  "startedAt": "2026-12-07T11:54:35.071Z",
+  "clients": {
+    "total": 100,
+    "streamingBeforeOutage": 100,
+    "recovered": 100,
+    "recoveredPct": 100,
+    "socketsDropped": 0,
+    "byTarget": {
+      "http://localhost:3102": {
+        "clients": 50,
+        "recovered": 50
+      },
+      "http://localhost:3103": {
+        "clients": 50,
+        "recovered": 50
+      }
+    }
+  },
+  "recoveryAfterBrokerUpMs": {
+    "measures": "broker accepts AMQP connections -> first synthetic price at the client",
+    "p50": 4718,
+    "p95": 5620,
+    "max": 5620
+  },
+  "brokerDowntimeMs": 32917,
+  "allGatewaysReadyAfterBrokerUpMs": 5765,
+  "readiness": {
+    "before": {
+      "http://localhost:3102": {
+        "status": 200,
+        "rabbitmq": {
+          "prices": "connected",
+          "sentiment": "connected",
+          "alerts": "connected"
+        }
+      },
+      "http://localhost:3103": {
+        "status": 200,
+        "rabbitmq": {
+          "prices": "connected",
+          "sentiment": "connected",
+          "alerts": "connected"
+        }
+      }
+    },
+    "during": {
+      "http://localhost:3102": {
+        "status": 503,
+        "rabbitmq": {
+          "prices": "reconnecting",
+          "sentiment": "reconnecting",
+          "alerts": "reconnecting"
+        }
+      },
+      "http://localhost:3103": {
+        "status": 503,
+        "rabbitmq": {
+          "prices": "reconnecting",
+          "sentiment": "reconnecting",
+          "alerts": "reconnecting"
+        }
+      }
+    },
+    "after": {
+      "http://localhost:3102": {
+        "status": 200,
+        "rabbitmq": {
+          "prices": "connected",
+          "sentiment": "connected",
+          "alerts": "connected"
+        }
+      },
+      "http://localhost:3103": {
+        "status": 200,
+        "rabbitmq": {
+          "prices": "connected",
+          "sentiment": "connected",
+          "alerts": "connected"
+        }
+      }
+    }
+  },
+  "queuesAfter": [
+    {
+      "name": "ws-gateway.alert.ws-gateway-1",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    },
+    {
+      "name": "ws-gateway.alert.ws-gateway-2",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    },
+    {
+      "name": "ws-gateway.sentiment.ws-gateway-1",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    },
+    {
+      "name": "ws-gateway.sentiment.ws-gateway-2",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    },
+    {
+      "name": "ws-gateway.ws-gateway-1",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    },
+    {
+      "name": "ws-gateway.ws-gateway-2",
+      "durable": false,
+      "autoDelete": true,
+      "consumers": 1,
+      "messages": 0
+    }
+  ],
+  "pass": true
+}

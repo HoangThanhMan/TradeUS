@@ -1,0 +1,80 @@
+{
+  "config": {
+    "targets": [
+      "http://localhost:3102",
+      "http://localhost:3103"
+    ],
+    "namespace": "/prices",
+    "clients": 100,
+    "symbol": "BTCUSDT",
+    "interval": "1m",
+    "amqpUrl": "amqp://guest:***@localhost:5679",
+    "exchange": "tradex.prices",
+    "rate": 10,
+    "container": "tradeus-repro-rabbit",
+    "outageSec": 30,
+    "observeSec": 60,
+    "rabbitApi": "http://localhost:15679",
+    "rabbitAuth": "<redacted>",
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/chaos-before.json"
+  },
+  "startedAt": "2026-12-07T11:51:16.617Z",
+  "clients": {
+    "total": 100,
+    "streamingBeforeOutage": 100,
+    "recovered": 0,
+    "recoveredPct": 0,
+    "socketsDropped": 0,
+    "byTarget": {
+      "http://localhost:3102": {
+        "clients": 50,
+        "recovered": 0
+      },
+      "http://localhost:3103": {
+        "clients": 50,
+        "recovered": 0
+      }
+    }
+  },
+  "recoveryAfterBrokerUpMs": {
+    "measures": "broker accepts AMQP connections -> first synthetic price at the client",
+    "p50": null,
+    "p95": null,
+    "max": null
+  },
+  "brokerDowntimeMs": 32663,
+  "readiness": {
+    "before": {
+      "http://localhost:3102": {
+        "status": 200,
+        "rabbitmq": null
+      },
+      "http://localhost:3103": {
+        "status": 200,
+        "rabbitmq": null
+      }
+    },
+    "during": {
+      "http://localhost:3102": {
+        "status": 200,
+        "rabbitmq": null
+      },
+      "http://localhost:3103": {
+        "status": 200,
+        "rabbitmq": null
+      }
+    },
+    "after": {
+      "http://localhost:3102": {
+        "status": 200,
+        "rabbitmq": null
+      },
+      "http://localhost:3103": {
+        "status": 200,
+        "rabbitmq": null
+      }
+    }
+  },
+  "queuesAfter": [],
+  "pass": false
+}
