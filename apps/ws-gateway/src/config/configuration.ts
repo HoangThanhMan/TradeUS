@@ -39,7 +39,8 @@ export default () => ({
   },
   
   reconnect: {
-    maxAttempts: parseInt(process.env.RECONNECT_MAX_ATTEMPTS || '10', 10),
-    intervalMs: parseInt(process.env.RECONNECT_INTERVAL_MS || '5000', 10),
+    maxAttempts: parseInt(process.env.RECONNECT_MAX_ATTEMPTS || '30', 10),
+    intervalMs: parseInt(process.env.RECONNECT_INTERVAL_MS || '1000', 10),
+    maxIntervalMs: parseInt(process.env.RECONNECT_MAX_INTERVAL_MS || '10000', 10),
   },
 });

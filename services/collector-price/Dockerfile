@@ -18,6 +18,8 @@ RUN npm install && npm run build
 WORKDIR /app/packages/amqp-client
 RUN sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:../shared-types"|g' package.json
 RUN npm install && npm run build
+# The whole package dir is copied into the runtime image; drop build/test-only deps.
+RUN npm prune --omit=dev
 
 # Back to main app directory - use services/collector-price structure to match tsconfig extends path
 WORKDIR /app/services/collector-price

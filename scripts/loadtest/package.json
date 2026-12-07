@@ -2,15 +2,17 @@
   "name": "tradeus-loadtest",
   "version": "1.0.0",
   "private": true,
-  "description": "WebSocket load test for ws-gateway (Socket.IO /prices namespace)",
+  "description": "Load and chaos tests for ws-gateway (Socket.IO /prices namespace)",
   "type": "module",
   "scripts": {
-    "load": "node ws-load.mjs"
+    "load": "node ws-load.mjs",
+    "chaos": "node chaos-rabbit-outage.mjs"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "amqplib": "^0.10.4",
     "socket.io-client": "^4.8.3"
   }
 }

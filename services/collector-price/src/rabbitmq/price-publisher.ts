@@ -26,8 +26,13 @@ export class PricePublisher {
       exchange: config.rabbitmq.exchange,
       exchangeType: config.rabbitmq.exchangeType as 'topic' | 'direct' | 'fanout' | 'headers',
       reconnect: {
-        maxAttempts: config.reconnect.maxAttempts,
-        intervalMs: config.reconnect.intervalMs,
+        ...config.amqpReconnect,
+        // Without a broker every price is dropped; exit and let the container
+        // restart policy take over instead of running on as a silent no-op.
+        onGiveUp: (attempts) => {
+          logger.error({ attempts }, 'RabbitMQ unreachable, exiting so the container restarts');
+          process.exit(1);
+        },
       },
     };
 

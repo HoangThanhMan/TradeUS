@@ -10,10 +10,16 @@ export interface AmqpConfig {
   exchangeType: 'topic' | 'direct' | 'fanout' | 'headers';
   // Reconnection settings
   reconnect: {
-    // Maximum number of reconnection attempts
+    // Maximum consecutive failed reconnection attempts before giving up
     maxAttempts: number;
-    /// Interval between reconnection attempts in milliseconds
+    // Base delay for the first retry; later retries back off exponentially
     intervalMs: number;
+    // Upper bound for the backoff delay (default 30 000 ms)
+    maxIntervalMs?: number;
+    // Called once when maxAttempts is exhausted. The client is then
+    // permanently disconnected, so a service typically exits here and lets
+    // its supervisor (Docker restart policy) start a fresh process.
+    onGiveUp?: (attempts: number) => void;
   };
 }
 

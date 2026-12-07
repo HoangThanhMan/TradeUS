@@ -78,6 +78,8 @@ WORKDIR /app/packages/amqp-client
 # [QUAN TRỌNG] Sửa dependency của amqp-client trỏ về local shared-types
 RUN sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:../shared-types"|g' package.json
 RUN npm install && npm run build
+# The whole package dir is copied into the runtime image; drop build/test-only deps.
+RUN npm prune --omit=dev
 
 # 3. Build Main App - Use apps/ws-gateway structure to match tsconfig extends path
 WORKDIR /app/apps/ws-gateway
