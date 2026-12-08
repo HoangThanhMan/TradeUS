@@ -33,7 +33,7 @@ the Docker network.
 | --- | --- |
 | `PORT` | `3010` |
 | `MONGODB_URI` | `mongodb://localhost:27017/tradex` |
-| `JWT_SECRET` | dev value, must match the gateway |
+| `JWT_SECRET` | none: required, must match the gateway; the service refuses to start without it |
 
 ## Run
 
@@ -43,7 +43,15 @@ npm run build --workspace=@tradex/shared-types --workspace=@tradex/database --wo
 npm run start:dev --workspace=user-service
 ```
 
-Create or promote the admin account with `npm run seed:admin --workspace=user-service`.
+Create the admin account, or promote an existing one, with:
+
+```bash
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='at-least-12-chars' \
+  npm run seed:admin --workspace=user-service
+```
+
+`ADMIN_USERNAME` is optional (default `admin`). The script also needs
+`MONGODB_URI` and `JWT_SECRET`, and never prints the password.
 
 ## Test
 

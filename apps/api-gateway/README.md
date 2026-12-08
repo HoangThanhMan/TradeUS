@@ -32,7 +32,7 @@ See `src/config/configuration.ts`.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `PORT` | `3001` | |
-| `JWT_SECRET` | dev value | Must be set outside local development |
+| `JWT_SECRET` | none | Required. The service refuses to start if it is missing, empty, or still the `CHANGE_ME` placeholder (`src/config/env.validation.ts`) |
 | `JWT_ACCESS_EXPIRY` | `15m` | |
 | `JWT_REFRESH_EXPIRY` | `7d` | |
 | `USER_SERVICE_URL` | `http://localhost:3010` | |
