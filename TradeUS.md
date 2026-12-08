@@ -253,14 +253,13 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 |---|---|---|
 | 1 | Nginx không khởi động nếu một backend `upstream` chết (resolve hostname lúc parse config) → sập cả đường WebSocket | Thành phần dùng chung không được biến lỗi một service thành lỗi toàn hệ thống. Sửa bằng `resolver` + biến. |
 | 2 | `collector-price` ngừng publish ở 52,366 message nhưng health vẫn báo `klineConnected: true` | Health check phải đo **tiến triển** (thời gian từ message cuối), không chỉ trạng thái kết nối. *Chưa sửa.* |
-| 3 | `search_news` embed query đồng bộ trong async handler → 25 s | Chuyển sang `asyncio.to_thread` → **52 ms**. Một lời gọi CPU đồng bộ chặn mọi request khác. |
-| 4 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
-| 5 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
-| 6 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
-| 7 | `@tradex/amqp-client` reconnect một lần rồi bỏ cuộc. Sau 33 s RabbitMQ sập, **0/100** client nhận lại giá, mà `/health` vẫn xanh. Lần resubscribe còn biến queue non-durable thành durable | Backoff mũ + jitter, resubscribe với option gốc, quá 30 lần thì thoát để container restart, `/health/ready` trả 503. Kết quả **100/100** client nhận lại giá, tất cả trong ≤ 5.6 s. |
-| 8 | Module khai báo lại `PriceConsumerService` → Nest tạo 2 instance → 2 consumer trên cùng queue, RabbitMQ round-robin, bản không có handler bỏ đi **50% giá** (200/400) | Provider trùng trong DI không báo lỗi. Thêm chặn subscribe trùng queue (lỗi ngay lúc khởi động) + test wiring module → 400/400. |
-| 9 | Mỗi connect/disconnect gửi `stats` tới **mọi** client → bão kết nối tốn O(N²) packet (frontend không dùng event này). Ramp 4k → 8k client mất 758 s, 891 kết nối timeout | Tìm ra nhờ profile (35% CPU). Gộp tối đa 1 lần/giây → 42.5 s, 0 lỗi. |
-| 10 | Mỗi subscribe gọi Binance REST một lần cho mỗi symbol → 1,000 client ≈ 5,000 request vào rate limit theo IP | Cache + gộp request đồng thời → 10 request cho 1,000 client. |
+| 3 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
+| 4 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
+| 5 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
+| 6 | `@tradex/amqp-client` reconnect một lần rồi bỏ cuộc. Sau 33 s RabbitMQ sập, **0/100** client nhận lại giá, mà `/health` vẫn xanh. Lần resubscribe còn biến queue non-durable thành durable | Backoff mũ + jitter, resubscribe với option gốc, quá 30 lần thì thoát để container restart, `/health/ready` trả 503. Kết quả **100/100** client nhận lại giá, tất cả trong ≤ 5.6 s. |
+| 7 | Module khai báo lại `PriceConsumerService` → Nest tạo 2 instance → 2 consumer trên cùng queue, RabbitMQ round-robin, bản không có handler bỏ đi **50% giá** (200/400) | Provider trùng trong DI không báo lỗi. Thêm chặn subscribe trùng queue (lỗi ngay lúc khởi động) + test wiring module → 400/400. |
+| 8 | Mỗi connect/disconnect gửi `stats` tới **mọi** client → bão kết nối tốn O(N²) packet (frontend không dùng event này). Ramp 4k → 8k client mất 758 s, 891 kết nối timeout | Tìm ra nhờ profile (35% CPU). Gộp tối đa 1 lần/giây → 42.5 s, 0 lỗi. |
+| 9 | Mỗi subscribe gọi Binance REST một lần cho mỗi symbol → 1,000 client ≈ 5,000 request vào rate limit theo IP | Cache + gộp request đồng thời → 10 request cho 1,000 client. |
 
 ### Chưa có
 
