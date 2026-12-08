@@ -693,7 +693,7 @@ export default function AuthPage() {
 
         {/* Brand Header */}
         <div className="brand-header">
-          <div className="brand-logo">USTrading</div>
+          <div className="brand-logo">TradeUS</div>
         </div>
 
         <div className="content-wrapper">
@@ -730,7 +730,7 @@ export default function AuthPage() {
                   <p className="form-subtitle">
                     {mode === 'sign-in'
                       ? 'Access your trading dashboard'
-                      : 'Create your TradeX account today'}
+                      : 'Create your TradeUS account today'}
                   </p>
                 </div>
               </div>
@@ -866,7 +866,7 @@ export default function AuthPage() {
                     <p className="footer-text">
                       {mode === 'sign-in' ? (
                         <>
-                          New to TradeX?{' '}
+                          New to TradeUS?{' '}
                           <span
                             onClick={toggle}
                             className="footer-link"
@@ -904,7 +904,7 @@ export default function AuthPage() {
                 </h2>
                 <p className="globe-subtitle">
                   Join thousands of traders making data-driven decisions with
-                  TradeX
+                  TradeUS
                 </p>
 
                 <div

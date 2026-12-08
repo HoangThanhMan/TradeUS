@@ -1,4 +1,4 @@
-# Trade-X Symbol Alert Service
+# TradeUS Symbol Alert Service
 
 Theo dõi sentiment alerts từ RabbitMQ và gửi cảnh báo cho người dùng đã đăng ký symbol.
 

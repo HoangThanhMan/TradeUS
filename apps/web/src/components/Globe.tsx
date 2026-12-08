@@ -37,7 +37,7 @@ export default function CryptoGlobe() {
       const centerY = canvas.height / 2;
       const radius = 140;
 
-      // Draw outer glow (golden/teal theme matching TradeX)
+      // Draw outer glow (golden/teal theme matching TradeUS)
       const glowGradient = ctx.createRadialGradient(
         centerX,
         centerY,

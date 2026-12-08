@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConfig } from '@tradex/amqp-client';
+import { AmqpConfig } from '@tradeus/amqp-client';
 
 /**
  * Reconnect settings shared by every RabbitMQ consumer in the gateway.

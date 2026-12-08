@@ -1,6 +1,6 @@
 # Chat Agent Service
 
-RAG + tool-calling agent for the TradeX chatbot.
+RAG + tool-calling agent for the TradeUS chatbot.
 
 Complete: retrieval, three tools, the function-calling loop, and SSE streaming
 to the existing chat panel.

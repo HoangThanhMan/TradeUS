@@ -15,7 +15,7 @@ import {
   CreateUserDto,
   IJwtPayload,
   IAuthTokens,
-} from '@tradex/shared-types';
+} from '@tradeus/shared-types';
 
 @Injectable()
 export class AuthService {

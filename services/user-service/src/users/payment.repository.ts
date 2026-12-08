@@ -6,7 +6,7 @@ import {
   Payment,
   PaymentDocument,
   PaymentStatus,
-} from '@tradex/database';
+} from '@tradeus/database';
 
 @Injectable()
 export class PaymentRepository extends AbstractRepository<PaymentDocument> {

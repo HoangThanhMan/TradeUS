@@ -11,14 +11,14 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
-import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradex/auth-shared';
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradeus/auth-shared';
 import { 
   UserRole, 
   VipPlan, 
   UpdateQrConfigDto, 
   ProcessVipRequestDto 
-} from '@tradex/shared-types';
-import type { IJwtPayload } from '@tradex/shared-types';
+} from '@tradeus/shared-types';
+import type { IJwtPayload } from '@tradeus/shared-types';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)

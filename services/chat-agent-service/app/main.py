@@ -1,5 +1,5 @@
 """
-TradeX Chat Agent Service
+TradeUS Chat Agent Service
 
 RAG + tool-calling agent for the market chatbot. Owns retrieval over the news
 index and orchestrates the three tools that read the platform's live data.
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
     setup_logging()
 
     app = FastAPI(
-        title="TradeX Chat Agent Service",
+        title="TradeUS Chat Agent Service",
         description=(
             "Retrieval-augmented market assistant with tool calling over "
             "prediction-service, sentiment-service and a Qdrant news index."

@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { IJwtPayload } from '@tradex/shared-types';
+import { IJwtPayload } from '@tradeus/shared-types';
 
 export interface JwtStrategyOptions {
   jwtSecret: string;

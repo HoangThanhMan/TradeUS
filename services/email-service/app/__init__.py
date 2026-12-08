@@ -1,1 +1,1 @@
-# Trade-X Email Service - App Package
+# TradeUS Email Service - App Package

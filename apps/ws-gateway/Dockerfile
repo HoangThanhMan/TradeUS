@@ -25,8 +25,8 @@
 # COPY apps/ws-gateway/nest-cli.json ./
 
 # # Update package.json to use local paths
-# RUN sed -i 's|"@tradex/amqp-client": "\*"|"@tradex/amqp-client": "file:./packages/amqp-client"|g' package.json && \
-#     sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:./packages/shared-types"|g' package.json
+# RUN sed -i 's|"@tradeus/amqp-client": "\*"|"@tradeus/amqp-client": "file:./packages/amqp-client"|g' package.json && \
+#     sed -i 's|"@tradeus/shared-types": "\*"|"@tradeus/shared-types": "file:./packages/shared-types"|g' package.json
 
 # # Install dependencies
 # RUN npm install
@@ -76,7 +76,7 @@ RUN npm install && npm run build
 # 2. Build amqp-client
 WORKDIR /app/packages/amqp-client
 # [QUAN TRỌNG] Sửa dependency của amqp-client trỏ về local shared-types
-RUN sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:../shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\*"|"@tradeus/shared-types": "file:../shared-types"|g' package.json
 RUN npm install && npm run build
 # The whole package dir is copied into the runtime image; drop build/test-only deps.
 RUN npm prune --omit=dev
@@ -94,8 +94,8 @@ COPY apps/ws-gateway/tsconfig.build.json ./
 COPY apps/ws-gateway/nest-cli.json ./
 
 # Update package.json to use local paths (adjusted for new working directory)
-RUN sed -i 's|"@tradex/amqp-client": "\*"|"@tradex/amqp-client": "file:../../packages/amqp-client"|g' package.json && \
-    sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:../../packages/shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/amqp-client": "\*"|"@tradeus/amqp-client": "file:../../packages/amqp-client"|g' package.json && \
+    sed -i 's|"@tradeus/shared-types": "\*"|"@tradeus/shared-types": "file:../../packages/shared-types"|g' package.json
 
 # Install dependencies
 RUN npm install
@@ -119,8 +119,8 @@ COPY --from=builder /app/packages/shared-types ./packages/shared-types
 COPY apps/ws-gateway/package.json ./
 
 # Update package.json again for production
-RUN sed -i 's|"@tradex/amqp-client": "\*"|"@tradex/amqp-client": "file:./packages/amqp-client"|g' package.json && \
-    sed -i 's|"@tradex/shared-types": "\*"|"@tradex/shared-types": "file:./packages/shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/amqp-client": "\*"|"@tradeus/amqp-client": "file:./packages/amqp-client"|g' package.json && \
+    sed -i 's|"@tradeus/shared-types": "\*"|"@tradeus/shared-types": "file:./packages/shared-types"|g' package.json
 
 # Install dependencies (only production)
 RUN npm install --omit=dev

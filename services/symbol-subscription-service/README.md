@@ -1,4 +1,4 @@
-# Trade-X Symbol Subscription Service
+# TradeUS Symbol Subscription Service
 
 Quản lý danh sách các mã tài sản (symbol) mà người dùng muốn theo dõi.
 

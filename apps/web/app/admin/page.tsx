@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Header } from '@/src/components/page/Header';
 import { Plus_Jakarta_Sans } from 'next/font/google';
-import { UserRole, VipPlan } from '@tradex/shared-types';
+import { UserRole, VipPlan } from '@tradeus/shared-types';
 import {
   IconQrcode,
   IconUserCheck,
@@ -309,7 +309,7 @@ export default function AdminPage() {
   const generateQrUrl = (plan: 'monthly' | 'yearly') => {
     const amount =
       plan === 'monthly' ? qrConfig.monthlyPrice : qrConfig.yearlyPrice;
-    return `https://img.vietqr.io/image/${qrConfig.bankId}-${qrConfig.accountNo}-${qrConfig.template}.png?amount=${amount}&addInfo=TRADEX VIP ${plan}&accountName=${encodeURIComponent(qrConfig.accountName)}`;
+    return `https://img.vietqr.io/image/${qrConfig.bankId}-${qrConfig.accountNo}-${qrConfig.template}.png?amount=${amount}&addInfo=TRADEUS VIP ${plan}&accountName=${encodeURIComponent(qrConfig.accountName)}`;
   };
 
   if (isLoading) {
@@ -456,7 +456,7 @@ export default function AdminPage() {
                         accountName: e.target.value,
                       }))
                     }
-                    placeholder="e.g., TradeX"
+                    placeholder="e.g., TradeUS"
                     className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                   />
                 </div>

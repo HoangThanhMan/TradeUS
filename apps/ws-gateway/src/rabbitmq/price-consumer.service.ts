@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { RabbitMQService } from './rabbitmq.service';
-import { PriceMessage, HistoricalDataMessage } from '@tradex/shared-types';
+import { PriceMessage, HistoricalDataMessage } from '@tradeus/shared-types';
 
 export type PriceData = PriceMessage | HistoricalDataMessage;
 

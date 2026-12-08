@@ -10,7 +10,7 @@ import { SymbolDropdown } from '../../src/components/chart-tools/SymbolDropdown'
 import { IconChartBar } from '@tabler/icons-react';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { SYMBOL_META } from '../../src/constants/symbols';
-import { VipStatus } from '@tradex/shared-types';
+import { VipStatus } from '@tradeus/shared-types';
 
 const WS_URL =
   process.env.NEXT_PUBLIC_PRICE_WS_URL || 'http://localhost/prices';

@@ -1,5 +1,5 @@
 """
-Trade-X Symbol Alert Service
+TradeUS Symbol Alert Service
 
 Monitors sentiment alerts from RabbitMQ and dispatches notifications
 to subscribed users with Redis-based cooldown to prevent spam.
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 setup_logging()
 
 app = FastAPI(
-    title="Trade-X Symbol Alert Service",
+    title="TradeUS Symbol Alert Service",
     description="Real-time market alerts with Redis cooldown",
     version=settings.version,
     lifespan=lifespan,

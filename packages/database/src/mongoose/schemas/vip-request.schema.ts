@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
-import { VipPlan } from '@tradex/shared-types';
+import { VipPlan } from '@tradeus/shared-types';
 
 export enum VipRequestStatus {
   PENDING = 'PENDING',

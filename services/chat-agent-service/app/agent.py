@@ -46,7 +46,7 @@ from app.tools import TOOL_DECLARATIONS, call_tool, normalise_symbol
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are an expert cryptocurrency trading assistant for the \
-TradeX platform.
+TradeUS platform.
 
 You have tools that read this platform's own live data. Use them rather than \
 your own recollection: your training data is stale, and the user is asking \

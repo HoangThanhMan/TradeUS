@@ -1,5 +1,5 @@
-import { AmqpPublisher, AmqpConfig, AmqpLogger } from '@tradex/amqp-client';
-import { PriceMessage } from '@tradex/shared-types';
+import { AmqpPublisher, AmqpConfig, AmqpLogger } from '@tradeus/amqp-client';
+import { PriceMessage } from '@tradeus/shared-types';
 import config from '../config';
 import logger from '../logger';
 

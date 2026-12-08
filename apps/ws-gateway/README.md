@@ -1,6 +1,6 @@
 # WebSocket Gateway
 
-Trade-X WebSocket Gateway service that provides real-time price streaming to frontend clients.
+TradeUS WebSocket Gateway service that provides real-time price streaming to frontend clients.
 
 ## Architecture
 

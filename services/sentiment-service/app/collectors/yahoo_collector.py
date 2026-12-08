@@ -255,13 +255,13 @@ class YahooCollector:
 
     def convert_symbol_to_tradex(self, yahoo_symbol: str) -> str:
         """
-        Convert Yahoo Finance symbol to TradeX format.
+        Convert Yahoo Finance symbol to TradeUS format.
         
         Args:
             yahoo_symbol: Yahoo format (e.g., BTC-USD)
             
         Returns:
-            TradeX format (e.g., BTCUSDT)
+            TradeUS format (e.g., BTCUSDT)
         """
         # Common conversions
         symbol_map = {

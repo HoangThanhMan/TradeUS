@@ -9,7 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import { NotFoundException } from '@nestjs/common';
 import { AppModule } from '../app.module';
 import { UsersService } from '../users/users.service';
-import { UserRole } from '@tradex/shared-types';
+import { UserRole } from '@tradeus/shared-types';
 
 const MIN_PASSWORD_LENGTH = 12;
 

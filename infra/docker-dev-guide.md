@@ -1,4 +1,4 @@
-# Trade-X Development Environment
+# TradeUS Development Environment
 
 ## Quick Start with Docker Compose
 

@@ -1,6 +1,6 @@
 # Sentiment Service
 
-A FastAPI-based microservice for AI-powered market sentiment analysis in the Trade-X platform.
+A FastAPI-based microservice for AI-powered market sentiment analysis in the TradeUS platform.
 
 ## Prerequisites
 

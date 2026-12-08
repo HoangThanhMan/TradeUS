@@ -1,9 +1,9 @@
 [project]
 name = "symbol-subscription-service"
 version = "0.1.0"
-description = "Trade-X Symbol Subscription Service - Manage user symbol watchlists"
+description = "TradeUS Symbol Subscription Service - Manage user symbol watchlists"
 authors = [
-    { name = "Trade-X Team" }
+    { name = "TradeUS Team" }
 ]
 readme = "README.md"
 requires-python = ">=3.10"

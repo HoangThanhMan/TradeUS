@@ -33,7 +33,7 @@ src/utils       backtest engine, chart helpers
 
 ```bash
 npm install                                         # from the repo root
-npm run build --workspace=@tradex/shared-types
+npm run build --workspace=@tradeus/shared-types
 npm run dev --workspace=web                         # http://localhost:3000
 ```
 

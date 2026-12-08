@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
-import { IJwtPayload, IAuthTokens } from '@tradex/shared-types';
+import { IJwtPayload, IAuthTokens } from '@tradeus/shared-types';
 
 export interface JwtConfig {
   accessTokenSecret: string;

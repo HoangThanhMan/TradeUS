@@ -8,7 +8,7 @@
 - **Thời gian:** 11/2025 – 09/2026.
 - **Trạng thái:** hệ thống portfolio/học thuật — **chưa từng phục vụ người dùng thật, không đặt lệnh, không xử lý tiền thật.**
 - **Demo:** <https://www.youtube.com/watch?v=X3NT7YbfFSU>
-- **Tên gọi khác trong repo:** `USTrading` (README), `tradex` (tên monorepo/package).
+- **Tên trong code:** scope npm `@tradeus/*`. Tiền tố `tradex` chỉ còn ở các định danh lúc chạy (tên DB Mongo, exchange `tradex.prices`, tên container), giữ nguyên để không bỏ rơi dữ liệu đã có.
 
 | MSSV | Thành viên |
 |---|---|
@@ -127,7 +127,7 @@ Hướng sửa: gateway stateless — đưa subscription vào Redis + Socket.IO 
 
 ## 4. Service, xác thực và dữ liệu
 
-### Xác thực (`@tradex/auth-shared`)
+### Xác thực (`@tradeus/auth-shared`)
 
 - Passport strategy `local` (login) và `jwt` (các request sau).
 - Guard `JwtAuthGuard`, `RolesGuard`, `LocalAuthGuard`; decorator `@Roles()`, `@CurrentUser()`, `@Public()`.
@@ -146,10 +146,10 @@ Hướng sửa: gateway stateless — đưa subscription vào Redis + Socket.IO 
 
 | Package | Nội dung |
 |---|---|
-| `@tradex/amqp-client` | Kết nối, publisher, consumer RabbitMQ |
-| `@tradex/auth-shared` | Strategy, guard, decorator, password service |
-| `@tradex/database` | Mongoose module + schema, Redis module |
-| `@tradex/shared-types` | DTO và enum dùng chung với frontend (`UserRole`…) |
+| `@tradeus/amqp-client` | Kết nối, publisher, consumer RabbitMQ |
+| `@tradeus/auth-shared` | Strategy, guard, decorator, password service |
+| `@tradeus/database` | Mongoose module + schema, Redis module |
+| `@tradeus/shared-types` | DTO và enum dùng chung với frontend (`UserRole`…) |
 
 Các service Python đều có bộ endpoint `/health`, `/ready`, `/live`
 (`/live` cho container healthcheck, `/ready` báo trạng thái dependency).
@@ -234,7 +234,7 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 
 | Phần | Lệnh | Test |
 |---|---|---|
-| `@tradex/amqp-client` | `npm test` | 9 test: reconnect/resubscribe (mock amqplib, fake timers), chặn subscribe trùng queue |
+| `@tradeus/amqp-client` | `npm test` | 9 test: reconnect/resubscribe (mock amqplib, fake timers), chặn subscribe trùng queue |
 | `ws-gateway` | `npx jest` | 10 test: cache snapshot + gộp request, wiring module (1 consumer), gộp broadcast `stats` |
 | `prediction-service` | `pytest tests/test_indicators.py` | 17 test indicator |
 | `chat-agent-service` | `pytest tests` | 58 test (Qdrant embedded + stub embedder) |
@@ -256,7 +256,7 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 | 3 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
 | 4 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
 | 5 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
-| 6 | `@tradex/amqp-client` reconnect một lần rồi bỏ cuộc. Sau 33 s RabbitMQ sập, **0/100** client nhận lại giá, mà `/health` vẫn xanh. Lần resubscribe còn biến queue non-durable thành durable | Backoff mũ + jitter, resubscribe với option gốc, quá 30 lần thì thoát để container restart, `/health/ready` trả 503. Kết quả **100/100** client nhận lại giá, tất cả trong ≤ 5.6 s. |
+| 6 | `@tradeus/amqp-client` reconnect một lần rồi bỏ cuộc. Sau 33 s RabbitMQ sập, **0/100** client nhận lại giá, mà `/health` vẫn xanh. Lần resubscribe còn biến queue non-durable thành durable | Backoff mũ + jitter, resubscribe với option gốc, quá 30 lần thì thoát để container restart, `/health/ready` trả 503. Kết quả **100/100** client nhận lại giá, tất cả trong ≤ 5.6 s. |
 | 7 | Module khai báo lại `PriceConsumerService` → Nest tạo 2 instance → 2 consumer trên cùng queue, RabbitMQ round-robin, bản không có handler bỏ đi **50% giá** (200/400) | Provider trùng trong DI không báo lỗi. Thêm chặn subscribe trùng queue (lỗi ngay lúc khởi động) + test wiring module → 400/400. |
 | 8 | Mỗi connect/disconnect gửi `stats` tới **mọi** client → bão kết nối tốn O(N²) packet (frontend không dùng event này). Ramp 4k → 8k client mất 758 s, 891 kết nối timeout | Tìm ra nhờ profile (35% CPU). Gộp tối đa 1 lần/giây → 42.5 s, 0 lỗi. |
 | 9 | Mỗi subscribe gọi Binance REST một lần cho mỗi symbol → 1,000 client ≈ 5,000 request vào rate limit theo IP | Cache + gộp request đồng thời → 10 request cho 1,000 client. |

@@ -8,7 +8,7 @@ import {
   UserProfile,
   ChangePasswordData,
 } from '../../src/services/user.service';
-import { VipStatus } from '@tradex/shared-types';
+import { VipStatus } from '@tradeus/shared-types';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { IconKey, IconSparkles } from '@tabler/icons-react';
 

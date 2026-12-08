@@ -17,9 +17,9 @@ import {
   UpdateUserDto,
   ChangePasswordDto,
   UserRole, // <--- 2. Import Enum UserRole
-} from '@tradex/shared-types';
+} from '@tradeus/shared-types';
 // <--- 3. Import các Guard bảo mật từ auth-shared
-import { JwtAuthGuard, RolesGuard, Roles } from '@tradex/auth-shared';
+import { JwtAuthGuard, RolesGuard, Roles } from '@tradeus/auth-shared';
 
 @Controller('users')
 export class UsersController {

@@ -9,12 +9,12 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { LoginDto, CreateUserDto } from '@tradex/shared-types';
+import { LoginDto, CreateUserDto } from '@tradeus/shared-types';
 
 // import { JwtAuthGuard } from './guards/jwt-auth.guard';
 // import { Public } from './decorators/public.decorator';
-import { JwtAuthGuard } from '@tradex/auth-shared';
-import { Public } from '@tradex/auth-shared';
+import { JwtAuthGuard } from '@tradeus/auth-shared';
+import { Public } from '@tradeus/auth-shared';
 
 @Controller('auth')
 export class AuthController {

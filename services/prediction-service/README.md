@@ -4,7 +4,7 @@ Real-time cryptocurrency price prediction service using LSTM models with price a
 
 ## Overview
 
-The Prediction Service is part of the Trade-X microservices architecture. It:
+The Prediction Service is part of the TradeUS microservices architecture. It:
 
 1. **Subscribes** to real-time price data from `collector-price` via RabbitMQ
 2. **Receives** sentiment analysis results from `sentiment-service` via RabbitMQ
@@ -132,10 +132,10 @@ uvicorn app.main:app --host 0.0.0.0 --port 8002 --workers 4
 
 ```bash
 # Build
-docker build -t tradex/prediction-service .
+docker build -t tradeus/prediction-service .
 
 # Run
-docker run -p 8002:8002 --env-file .env tradex/prediction-service
+docker run -p 8002:8002 --env-file .env tradeus/prediction-service
 ```
 
 ## RabbitMQ Exchanges

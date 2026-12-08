@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { VipStatus, VipPlan } from '@tradex/shared-types';
+import { VipStatus, VipPlan } from '@tradeus/shared-types';
 import { Header } from '@/src/components/page/Header';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import {
@@ -187,7 +187,7 @@ export default function VipRegisterPage() {
               You are a VIP Member!
             </h1>
             <p className="text-gray-500 mb-6">
-              Thank you for being with Trade-X.
+              Thank you for being with TradeUS.
             </p>
 
             <div className="bg-gray-50 p-4 rounded-xl mb-6">
@@ -304,7 +304,7 @@ export default function VipRegisterPage() {
   };
 
   const qrUrl = selectedPlan
-    ? `https://img.vietqr.io/image/${bankInfo.bankId}-${bankInfo.accountNo}-${bankInfo.template}.png?amount=${plans[selectedPlan].price}&addInfo=TRADEX VIP ${user?.username || user?.email} ${selectedPlan}`
+    ? `https://img.vietqr.io/image/${bankInfo.bankId}-${bankInfo.accountNo}-${bankInfo.template}.png?amount=${plans[selectedPlan].price}&addInfo=TRADEUS VIP ${user?.username || user?.email} ${selectedPlan}`
     : '';
 
   // Payment modal

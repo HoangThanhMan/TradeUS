@@ -12,7 +12,7 @@ import { Plus_Jakarta_Sans } from 'next/font/google';
 import { IconChartCovariate } from '@tabler/icons-react';
 import { BacktestEngine } from '../../src/utils/backtestEngine';
 import type { BacktestConfig } from '../../src/types/backtest.types';
-import { VipStatus } from '@tradex/shared-types';
+import { VipStatus } from '@tradeus/shared-types';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],

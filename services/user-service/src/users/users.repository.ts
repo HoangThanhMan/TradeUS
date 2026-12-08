@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, FilterQuery, SortOrder } from 'mongoose';
-import { AbstractRepository, User, UserDocument } from '@tradex/database';
+import { AbstractRepository, User, UserDocument } from '@tradeus/database';
 
 // UsersRepository handles data operations related to User documents in MongoDB
 @Injectable()

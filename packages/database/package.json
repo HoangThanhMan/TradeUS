@@ -1,5 +1,5 @@
 {
-  "name": "@tradex/database",
+  "name": "@tradeus/database",
   "version": "1.0.0",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,7 +14,7 @@
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.1.9",
     "@nestjs/mongoose": "^11.0.3",
-    "@tradex/shared-types": "^1.0.0",
+    "@tradeus/shared-types": "^1.0.0",
     "ioredis": "^5.8.2",
     "mongoose": "^8.9.0"
   },

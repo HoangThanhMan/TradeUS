@@ -1,9 +1,9 @@
 [project]
 name = "symbol-alert-service"
 version = "0.1.0"
-description = "Trade-X Symbol Alert Service - Real-time market alerts with cooldown"
+description = "TradeUS Symbol Alert Service - Real-time market alerts with cooldown"
 authors = [
-    { name = "Trade-X Team" }
+    { name = "TradeUS Team" }
 ]
 readme = "README.md"
 requires-python = ">=3.10"

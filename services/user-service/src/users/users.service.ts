@@ -5,7 +5,7 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
-import { UserDocument } from '@tradex/database';
+import { UserDocument } from '@tradeus/database';
 import { UsersRepository } from './users.repository';
 import {
   CreateUserDto,
@@ -13,8 +13,8 @@ import {
   ChangePasswordDto,
   UserRole,
   VipStatus,
-} from '@tradex/shared-types';
-import { PasswordService } from '@tradex/auth-shared';
+} from '@tradeus/shared-types';
+import { PasswordService } from '@tradeus/auth-shared';
 
 @Injectable()
 export class UsersService {

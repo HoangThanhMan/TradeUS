@@ -6,7 +6,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard, Public } from '@tradex/auth-shared';
+import { JwtAuthGuard, Public } from '@tradeus/auth-shared';
 
 /**
  * Proxy controller for Prediction Service APIs

@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SentimentHistoricalData } from '@tradex/shared-types';
+import { SentimentHistoricalData } from '@tradeus/shared-types';
 
 interface SentimentApiResponse {
   id: string;

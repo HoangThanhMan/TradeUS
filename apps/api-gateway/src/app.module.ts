@@ -4,7 +4,7 @@ import { APP_GUARD, Reflector } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { ProxyModule } from './proxy/proxy.module';
-import { JwtAuthGuard, RolesGuard } from '@tradex/auth-shared';
+import { JwtAuthGuard, RolesGuard } from '@tradeus/auth-shared';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 

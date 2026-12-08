@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard } from '@tradex/auth-shared';
+import { JwtAuthGuard } from '@tradeus/auth-shared';
 
 /**
  * Proxy controller for Sentiment Service APIs

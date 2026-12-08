@@ -5,7 +5,7 @@
     "rootDir": "./src",
     "baseUrl": "../../",
     "paths": {
-      "@tradex/shared-types": ["./packages/shared-types/dist"]
+      "@tradeus/shared-types": ["./packages/shared-types/dist"]
     }
   },
   "include": ["src/**/*"],

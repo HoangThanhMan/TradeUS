@@ -1,6 +1,6 @@
-# Trade-X Email Service
+# TradeUS Email Service
 
-Dịch vụ gửi email bất đồng bộ cho hệ thống Trade-X.
+Dịch vụ gửi email bất đồng bộ cho hệ thống TradeUS.
 
 ## Tính năng
 
@@ -35,7 +35,7 @@ Dịch vụ gửi email bất đồng bộ cho hệ thống Trade-X.
   "source": "user-service",
   "data": {
     "to": "user@example.com",
-    "subject": "Welcome to Trade-X",
+    "subject": "Welcome to TradeUS",
     "body": "<h1>Hello!</h1>"
   }
 }

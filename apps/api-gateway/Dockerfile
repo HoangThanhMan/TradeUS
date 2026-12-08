@@ -16,7 +16,7 @@ RUN npm install && npm run build
 
 # Build auth-shared
 WORKDIR /app/packages/auth-shared
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:../shared-types"|g' package.json
 RUN npm install --legacy-peer-deps && npm run build
 
 # Back to main app directory - use apps/api-gateway structure to match project path
@@ -32,8 +32,8 @@ COPY apps/api-gateway/tsconfig.build.json ./
 COPY apps/api-gateway/nest-cli.json ./
 
 # Update package.json to use local paths
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../../packages/shared-types"|g' package.json && \
-    sed -i 's|"@tradex/auth-shared": "\^1.0.0"|"@tradex/auth-shared": "file:../../packages/auth-shared"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:../../packages/shared-types"|g' package.json && \
+    sed -i 's|"@tradeus/auth-shared": "\^1.0.0"|"@tradeus/auth-shared": "file:../../packages/auth-shared"|g' package.json
 
 # Install dependencies
 RUN npm install --legacy-peer-deps
@@ -73,8 +73,8 @@ RUN rm -rf packages/auth-shared/node_modules/@nestjs \
 COPY apps/api-gateway/package.json ./
 
 # Update package.json to use local paths
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:./packages/shared-types"|g' package.json && \
-    sed -i 's|"@tradex/auth-shared": "\^1.0.0"|"@tradex/auth-shared": "file:./packages/auth-shared"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:./packages/shared-types"|g' package.json && \
+    sed -i 's|"@tradeus/auth-shared": "\^1.0.0"|"@tradeus/auth-shared": "file:./packages/auth-shared"|g' package.json
 
 # Install production dependencies only
 RUN npm install --omit=dev --legacy-peer-deps
