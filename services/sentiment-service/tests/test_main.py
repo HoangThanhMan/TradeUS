@@ -69,7 +69,9 @@ class TestHealthEndpoints:
         db, _ = dependencies
         db.return_value = False
 
-        data = client.get("/health").json()
+        response = client.get("/health")
+        assert response.status_code == 503
+        data = response.json()
         assert data["status"] == "degraded"
         assert data["checks"]["mongodb"] == "unhealthy"
 
@@ -77,7 +79,9 @@ class TestHealthEndpoints:
         _, rabbitmq = dependencies
         rabbitmq.side_effect = ConnectionError("broker down")
 
-        data = client.get("/health").json()
+        response = client.get("/health")
+        assert response.status_code == 503
+        data = response.json()
         assert data["status"] == "degraded"
         assert data["checks"]["rabbitmq"] == "unhealthy"
 
