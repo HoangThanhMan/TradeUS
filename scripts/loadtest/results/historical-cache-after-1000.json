@@ -1,0 +1,111 @@
+{
+  "config": {
+    "targets": [
+      "http://localhost:3102",
+      "http://localhost:3103"
+    ],
+    "namespace": "/prices",
+    "clients": 1000,
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "XRPUSDT"
+    ],
+    "interval": "1m",
+    "ramp": 50,
+    "warmupSec": 10,
+    "durationSec": 20,
+    "connectTimeoutMs": 10000,
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/hist-after-1000.json"
+  },
+  "startedAt": "2026-12-08T09:01:40.841Z",
+  "rampSeconds": 20.8,
+  "measureWindowSeconds": 20,
+  "connections": {
+    "attempted": 1000,
+    "subscribed": 1000,
+    "failed": 0,
+    "liveAtMeasureStart": 1000,
+    "droppedDuringMeasure": 0,
+    "byTarget": {
+      "http://localhost:3102": 500,
+      "http://localhost:3103": 500
+    },
+    "byGatewayInstance": {
+      "ws-gateway-1": 500,
+      "ws-gateway-2": 500
+    }
+  },
+  "messages": {
+    "priceTotal": 0,
+    "priceOtherSymbolsOrIntervals": 0,
+    "perSecond": 0,
+    "perClientPerSecond": 0,
+    "perSymbolPerClientPerSecond": {
+      "BTCUSDT": 0,
+      "ETHUSDT": 0,
+      "BNBUSDT": 0,
+      "SOLUSDT": 0,
+      "XRPUSDT": 0
+    },
+    "perClientInWindow": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "clientsWithZero": 1000
+    },
+    "historicalSnapshotsReceived": 5000,
+    "historicalSnapshotsExpected": 5000,
+    "historicalLatencyMs": {
+      "samples": 5000,
+      "p50": 6,
+      "p95": 12,
+      "p99": 110,
+      "max": 349
+    }
+  },
+  "latencyMs": {
+    "measures": "gateway emit -> client receive (not end-to-end from Binance)",
+    "samples": 0,
+    "min": null,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "rabbitmq": "not sampled (pass --rabbit-api)",
+  "errors": {},
+  "binanceRest": {
+    "code": "after (TTL cache + singleflight)",
+    "measuredBy": "BinanceHistoricalService \"Fetching historical data\" log lines, one per REST call (after the fix also /health historical.restCalls)",
+    "callsPerGateway": {
+      "ws-gateway-1": 5,
+      "ws-gateway-2": 5
+    },
+    "totalCalls": 10,
+    "snapshotsServed": 5000,
+    "healthStats": {
+      "ws-gateway-1": {
+        "restCalls": 5,
+        "cacheHits": 2461,
+        "coalesced": 34,
+        "failures": 0,
+        "entries": 5,
+        "ttlMs": 30000,
+        "maxEntries": 200
+      },
+      "ws-gateway-2": {
+        "restCalls": 5,
+        "cacheHits": 2463,
+        "coalesced": 32,
+        "failures": 0,
+        "entries": 5,
+        "ttlMs": 30000,
+        "maxEntries": 200
+      }
+    }
+  }
+}

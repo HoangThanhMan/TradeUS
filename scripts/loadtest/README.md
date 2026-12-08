@@ -49,6 +49,7 @@ node ws-load.mjs --targets http://localhost --clients 50 --ramp 8 \
 | `messages.perSymbolPerClientPerSecond` | Same, split by symbol. Use this to check the per-client rate against what the collector publishes |
 | `messages.perClientInWindow.clientsWithZero` | Live clients that got no price data at all. Should be 0 |
 | `latencyMs` | Gateway emit to client receipt, from the `timestamp` set in `price.gateway.ts`. Not end-to-end from Binance. Valid only on the same host (shared clock) |
+| `messages.historicalLatencyMs` | `subscribe` sent → each `historical` snapshot received. Includes the gateway's Binance REST call, or its cache |
 | `rabbitmq.backlog*` | `messages_ready + messages_unacknowledged` summed over all queues. Flat near 0 means consumers keep up; growing means they do not |
 
 Only `price` events inside the measurement window count. Ramp-up and warm-up are
@@ -56,12 +57,12 @@ excluded, and so are the `historical` snapshots sent on subscribe.
 
 ## Caveats
 
-- **Binance REST load.** Each subscribe makes the gateway fetch historical
-  candles from Binance REST, one request per symbol with no cache
-  (`fetchAndSendHistoricalData` in `price.gateway.ts`). 1,000 clients × 5 symbols
-  is 5,000 requests during ramp-up, which can hit Binance's per-IP rate limit.
-  Check `historicalSnapshotsReceived` against `historicalSnapshotsExpected`, and
-  the gateway logs for 429/418 responses. A lower `--ramp` spreads the load out.
+- **Binance REST load.** Each subscribe sends a historical snapshot per symbol.
+  The gateway shares those snapshots (see *Historical snapshot cache* below), so
+  a burst of subscribes costs one Binance REST call per symbol × interval per TTL
+  rather than one per client. `GET /health` → `historical.restCalls` shows the
+  real count; check it, and `historicalSnapshotsReceived` against
+  `historicalSnapshotsExpected`, after every run.
 - **Single host.** Client and server share the machine. This leaves out real
   network latency, and the load generator competes with the containers for CPU.
 - **Tested is not maximum.** A clean run at N clients does not mean N is the limit.
@@ -90,8 +91,8 @@ docker compose -f docker-compose.dev.yml up -d rabbitmq ws-gateway-1 ws-gateway-
 node chaos-rabbit-outage.mjs --clients 100 --outage 30
 ```
 
-Each subscribe still makes the gateway fetch historical candles from Binance
-REST (see Caveats above), so keep `--clients` modest.
+Each subscribe gets a historical snapshot, which the gateway serves from its
+shared cache (see below), so this costs only a handful of Binance REST calls.
 
 ### Results
 
@@ -124,3 +125,40 @@ Environment: Intel i7-11800H (16 threads), 7 GB RAM, Node 24, RabbitMQ
 3.12 in Docker, gateways run as host processes. The before-fix run used an
 earlier revision of this script that did not yet report time-to-ready; its
 outcome (0 clients recovered) does not depend on that.
+
+## Historical snapshot cache
+
+On every `subscribe` the gateway sends each client 500 historical candles per
+symbol. It used to fetch them from Binance REST once per symbol per subscribe:
+N clients × 5 symbols = 5N requests, so a 1,000-client burst meant ~5,000
+requests against Binance's per-IP rate limit.
+
+`BinanceHistoricalService` now shares snapshots across subscribers:
+
+- **In-flight coalescing**: concurrent requests for one `symbol:interval:limit`
+  share a single Binance call.
+- **TTL cache** (30 s, `HISTORICAL_CACHE_TTL_MS`), capped at one candle of the
+  interval so a snapshot never misses a closed candle (`1s` → 1 s TTL). The
+  still-open last candle may be up to one TTL old; the realtime stream updates it.
+- Failures and empty responses are not cached; at most 200 snapshots
+  (`HISTORICAL_CACHE_MAX_ENTRIES`), oldest evicted, since symbols come from clients.
+- `GET /health` → `historical`: `restCalls`, `cacheHits`, `coalesced`, `failures`.
+
+### Results
+
+2 gateways on one host, 5 symbols per client, ramp 10/s (50 clients) and
+50/s (1,000 clients). Binance REST calls are counted from the gateway logs (one
+line per call) and, after the fix, `/health`. Raw output:
+`results/historical-cache-*.json`.
+
+| Run | Clients | Snapshots sent | Binance REST calls | Subscribe → snapshot p50 / p99 |
+|---|---|---|---|---|
+| Before | 50 | 250 | **250** (1 per symbol per subscribe) | 131 ms / 415 ms |
+| After | 50 | 250 | **10** (5 per gateway) | 4 ms / 334 ms |
+| After | 1,000 | 5,000 | **10** (5 per gateway), 0 errors | 6 ms / 110 ms |
+
+The 1,000-client run was not done before the fix on purpose: at one call per
+snapshot it would have sent ~5,000 requests to Binance. The p99 after the fix is
+the first subscriber per symbol, who still waits for the one real REST call;
+everyone else is served from memory.
+
