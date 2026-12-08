@@ -6,13 +6,15 @@
 #     docker compose -f docker-compose.dev.yml -f docker-compose.prod.yml up -d
 #
 # What it changes:
-#   1. Stops publishing internal ports. In the dev file every service binds
-#      0.0.0.0 — on a public server that puts MongoDB, Redis, RabbitMQ and
-#      Qdrant straight on the internet, and unauthenticated Mongo/Redis get
-#      found and wiped within hours. Here only nginx (:80) and the web app
+#   1. Stops publishing internal ports. The dev file still publishes them
+#      (backends on 127.0.0.1, entry points on 0.0.0.0) - on a public server
+#      that would put services straight on the internet, and unauthenticated
+#      Mongo/Redis get found and wiped within hours. Here only nginx (:80) and the web app
 #      (:3000) are reachable from outside; everything else talks over the
 #      compose network by service name.
-#   2. Moves every credential into .env instead of hardcoding it.
+#   2. Moves every credential into .env instead of hardcoding it. Each one is
+#      ${VAR:?...}: a missing value stops `docker compose` before anything
+#      starts, rather than starting services with an empty password or secret.
 #   3. Adds authentication to Redis, which the dev file runs open.
 #   4. restart: always, plus log rotation so a long-running box does not fill
 #      its disk with container logs.
@@ -44,17 +46,17 @@ services:
     logging: *default-logging
     ports: !override []
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}
       MONGO_INITDB_DATABASE: tradex
 
   redis:
     <<: *restart-policy
     logging: *default-logging
     ports: !override []
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -64,8 +66,8 @@ services:
     logging: *default-logging
     ports: !override []
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}
 
   qdrant:
     <<: *restart-policy
@@ -81,10 +83,10 @@ services:
     environment:
       NODE_ENV: production
       LOG_LEVEL: info
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex?authSource=admin
-      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URI: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       BINANCE_WS_URL: wss://fstream.binance.com/stream
       BINANCE_SYMBOLS: ${BINANCE_SYMBOLS:-btcusdt,ethusdt,bnbusdt,solusdt,xrpusdt}
       BINANCE_STREAM_TYPE: miniTicker
@@ -99,9 +101,9 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8001
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex_sentiment?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_sentiment?authSource=admin
       MONGODB_DATABASE: tradex_sentiment
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Google gỡ model khá thường xuyên (gemini-1.5-flash và gemini-2.0-flash
@@ -119,9 +121,9 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8002
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex_predictions?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_predictions?authSource=admin
       SENTIMENT_SERVICE_URL: http://sentiment-service:8001
       MODEL_PATH: models/crypto_predictor_btcusdt.pt
 
@@ -132,7 +134,7 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8006
-      MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex_sentiment?authSource=admin
+      MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_sentiment?authSource=admin
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: news_chunks
       PREDICTION_SERVICE_URL: http://prediction-service:8002
@@ -154,7 +156,7 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8003
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
       EMAIL_STRATEGY: ${EMAIL_STRATEGY:-console}
       # Only used when EMAIL_STRATEGY=smtp. Before this was wired up, switching
       # to smtp silently used the credentials hardcoded in app/config.py.
@@ -172,8 +174,8 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8004
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
       ALERT_COOLDOWN_SECONDS: 5
       SUBSCRIPTION_SERVICE_URL: http://symbol-subscription-service:8005
       EMAIL_EXCHANGE: email.exchange
@@ -186,9 +188,9 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8005
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex_subscriptions?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_subscriptions?authSource=admin
 
   api-gateway:
     <<: *restart-policy
@@ -198,10 +200,10 @@ services:
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: 3001
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex?authSource=admin
-      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URI: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
       # Without this the gateway falls back to http://localhost:3000 and the
@@ -218,10 +220,10 @@ services:
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: 3010
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/tradex-users?authSource=admin
-      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      MONGODB_URI: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex-users?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
 
@@ -233,9 +235,9 @@ services:
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: 3002
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
 
   ws-gateway-2:
@@ -246,9 +248,9 @@ services:
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: 3003
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
 
   # ---------------------------------------------------------------------------
