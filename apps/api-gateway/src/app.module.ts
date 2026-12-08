@@ -2,12 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { JwtAuthGuard, RolesGuard } from '@tradex/auth-shared';
 import configuration from './config/configuration';
-
 
 @Module({
   imports: [
@@ -21,7 +19,6 @@ import configuration from './config/configuration';
   ],
   controllers: [AppController],
   providers: [
-    AppService,
     // Global JWT guard - all routes require authentication by default
     {
       provide: APP_GUARD,

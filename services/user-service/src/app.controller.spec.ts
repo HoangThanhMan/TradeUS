@@ -1,6 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -8,15 +7,17 @@ describe('AppController', () => {
   beforeEach(async () => {
     const app: TestingModule = await Test.createTestingModule({
       controllers: [AppController],
-      providers: [AppService],
     }).compile();
 
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('returns the service banner', () => {
-      expect(appController.getHello()).toBe('Trade-X User Service v1.0');
+  describe('health', () => {
+    it('reports ok with the service name and an ISO timestamp', () => {
+      const body = appController.health();
+      expect(body.status).toBe('ok');
+      expect(body.service).toBe('user-service');
+      expect(new Date(body.timestamp).toISOString()).toBe(body.timestamp);
     });
   });
 });
