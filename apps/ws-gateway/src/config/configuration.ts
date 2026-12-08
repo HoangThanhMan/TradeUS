@@ -45,6 +45,12 @@ export default () => ({
     cacheMaxEntries: parseInt(process.env.HISTORICAL_CACHE_MAX_ENTRIES || '200', 10),
   },
 
+  // `stats` (connected client count) goes to every client; it is sent at most
+  // once per interval instead of on every connect and disconnect.
+  stats: {
+    broadcastIntervalMs: parseInt(process.env.STATS_BROADCAST_INTERVAL_MS || '1000', 10),
+  },
+
   reconnect: {
     maxAttempts: parseInt(process.env.RECONNECT_MAX_ATTEMPTS || '30', 10),
     intervalMs: parseInt(process.env.RECONNECT_INTERVAL_MS || '1000', 10),

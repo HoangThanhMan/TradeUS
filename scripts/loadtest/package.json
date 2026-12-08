@@ -6,13 +6,15 @@
   "type": "module",
   "scripts": {
     "load": "node ws-load.mjs",
-    "chaos": "node chaos-rabbit-outage.mjs"
+    "chaos": "node chaos-rabbit-outage.mjs",
+    "capacity": "node capacity.mjs"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "dependencies": {
     "amqplib": "^0.10.4",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "ws": "^8.18.0"
   }
 }

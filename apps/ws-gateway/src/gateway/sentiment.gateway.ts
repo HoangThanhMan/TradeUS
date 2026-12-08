@@ -8,7 +8,7 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
-import { Logger, OnModuleInit } from '@nestjs/common';
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import {
@@ -16,6 +16,7 @@ import {
   SentimentEvent,
 } from '../rabbitmq/sentiment-consumer.service';
 import { SentimentApiService } from '../services/sentiment-api.service';
+import { Coalescer } from '../common/coalescer';
 import {
   SentimentResultMessage,
   SentimentAlertMessage,
@@ -40,7 +41,12 @@ interface ClientSentimentSubscription {
   transports: ['websocket', 'polling'],
 })
 export class SentimentGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleInit
+  implements
+    OnGatewayInit,
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleInit,
+    OnModuleDestroy
 {
   @WebSocketServer()
   server: Server;
@@ -50,6 +56,8 @@ export class SentimentGateway
   private clientSubscriptions: Map<string, ClientSentimentSubscription> = new Map();
   private unsubscribeFromSentiment: (() => void) | null = null;
   private serverReady = false;
+  // One `stats` broadcast per interval at most, not one per connect/disconnect.
+  private readonly statsBroadcast: Coalescer;
 
   constructor(
     private readonly configService: ConfigService,
@@ -57,6 +65,10 @@ export class SentimentGateway
     private readonly sentimentApiService: SentimentApiService,
   ) {
     this.instanceId = this.configService.get<string>('instanceId', 'ws-gateway-1');
+    this.statsBroadcast = new Coalescer(
+      () => this.broadcastStats(),
+      this.configService.get<number>('stats.broadcastIntervalMs', 1000),
+    );
   }
 
   afterInit(server: Server) {
@@ -74,6 +86,10 @@ export class SentimentGateway
 
   async onModuleInit() {
     // Handler registration moved to afterInit to ensure server is ready
+  }
+
+  onModuleDestroy() {
+    this.statsBroadcast.cancel();
   }
 
   handleConnection(client: Socket) {
@@ -96,7 +112,7 @@ export class SentimentGateway
       namespace: 'sentiment',
     });
 
-    this.broadcastStats();
+    this.statsBroadcast.schedule();
   }
 
   handleDisconnect(client: Socket) {
@@ -112,7 +128,7 @@ export class SentimentGateway
     }
 
     this.logger.log(`[${this.instanceId}] Sentiment client disconnected: ${clientId}`);
-    this.broadcastStats();
+    this.statsBroadcast.schedule();
   }
 
   @SubscribeMessage('subscribe')

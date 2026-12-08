@@ -1,0 +1,348 @@
+{
+  "config": {
+    "targets": [
+      "http://127.0.0.1:3002"
+    ],
+    "steps": [
+      1000,
+      2000,
+      4000,
+      8000,
+      12000,
+      16000
+    ],
+    "rate": 10,
+    "windowS": 30,
+    "settleS": 5,
+    "graceS": 3,
+    "workers": 8,
+    "connectRate": 500,
+    "connectTimeoutMs": 60000,
+    "maxPending": 200,
+    "sloP99Ms": 100,
+    "sloDropPct": 0.1,
+    "keepGoing": false,
+    "symbol": "BTCUSDT",
+    "interval": "1m",
+    "amqpUrl": "amqp://guest:***@127.0.0.1:5672",
+    "exchange": "tradex.prices",
+    "rabbitApi": "http://127.0.0.1:15672",
+    "rabbitAuth": "<redacted>",
+    "containers": [
+      "tradeus-bench-ws-gateway-1-1"
+    ],
+    "label": "baseline-1gw",
+    "out": "results/capacity-baseline-1gw.json"
+  },
+  "environment": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "hostThreads": 16,
+    "hostMemGB": 7,
+    "node": "v24.22.0",
+    "platform": "Linux 7.0.0-44-generic"
+  },
+  "maxClientsWithinSlo": 4000,
+  "firstFailure": 8000,
+  "steps": [
+    {
+      "clients": 1000,
+      "readyAtStart": 1000,
+      "ramp": {
+        "added": 1000,
+        "failed": 0,
+        "errors": {},
+        "ms": 5534,
+        "statsPacketsReceived": 493250,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 1,
+            "throttledPeriodsPct": 98.2,
+            "memMB": 120
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 301,
+        "expected": 301000,
+        "received": 301000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 10033,
+        "latencyMs": {
+          "p50": 11.9,
+          "p95": 19.3,
+          "p99": 21.5,
+          "p99.9": 23,
+          "max": 23.8
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.18,
+          "throttledPeriodsPct": 0,
+          "memMB": 119
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 5.5,
+        "maxLoopDelayP99Ms": 1.29,
+        "rssMB": 597
+      },
+      "slo": {
+        "pass": true,
+        "reasons": []
+      }
+    },
+    {
+      "clients": 2000,
+      "readyAtStart": 2000,
+      "ramp": {
+        "added": 1000,
+        "failed": 0,
+        "errors": {},
+        "ms": 14962,
+        "statsPacketsReceived": 1492750,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 1,
+            "throttledPeriodsPct": 96.7,
+            "memMB": 175
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 300,
+        "expected": 600000,
+        "received": 600000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 20000,
+        "latencyMs": {
+          "p50": 15.9,
+          "p95": 24,
+          "p99": 27.1,
+          "p99.9": 29.5,
+          "max": 30.8
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.26,
+          "throttledPeriodsPct": 0,
+          "memMB": 173
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 6.4,
+        "maxLoopDelayP99Ms": 0.97,
+        "rssMB": 605
+      },
+      "slo": {
+        "pass": true,
+        "reasons": []
+      }
+    },
+    {
+      "clients": 4000,
+      "readyAtStart": 4000,
+      "ramp": {
+        "added": 2000,
+        "failed": 0,
+        "errors": {},
+        "ms": 81693,
+        "statsPacketsReceived": 5987000,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 1,
+            "throttledPeriodsPct": 98,
+            "memMB": 262
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 300,
+        "expected": 1200000,
+        "received": 1200000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 40000,
+        "latencyMs": {
+          "p50": 23.4,
+          "p95": 38.4,
+          "p99": 42.1,
+          "p99.9": 45.2,
+          "max": 49.8
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.47,
+          "throttledPeriodsPct": 0,
+          "memMB": 263
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 10.1,
+        "maxLoopDelayP99Ms": 0.94,
+        "rssMB": 590
+      },
+      "slo": {
+        "pass": true,
+        "reasons": []
+      }
+    },
+    {
+      "clients": 8000,
+      "readyAtStart": 7109,
+      "ramp": {
+        "added": 4000,
+        "failed": 891,
+        "errors": {
+          "timeout": 891
+        },
+        "ms": 758176,
+        "statsPacketsReceived": 21694512,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 1,
+            "throttledPeriodsPct": 99,
+            "memMB": 1233
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 300,
+        "expected": 2132700,
+        "received": 2132700,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 71090,
+        "latencyMs": {
+          "p50": 33,
+          "p95": 62.9,
+          "p99": 92.8,
+          "p99.9": 123,
+          "max": 141.9
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.81,
+          "throttledPeriodsPct": 4.7,
+          "memMB": 1238
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 12.5,
+        "maxLoopDelayP99Ms": 0.93,
+        "rssMB": 1057
+      },
+      "slo": {
+        "pass": false,
+        "reasons": [
+          "891 clients failed to connect"
+        ]
+      }
+    }
+  ]
+}

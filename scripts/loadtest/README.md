@@ -65,9 +65,9 @@ excluded, and so are the `historical` snapshots sent on subscribe.
   `historicalSnapshotsExpected`, after every run.
 - **Single host.** Client and server share the machine. This leaves out real
   network latency, and the load generator competes with the containers for CPU.
-- **Tested is not maximum.** A clean run at N clients does not mean N is the limit.
-  To find the limit, raise `--clients` until failures, drops, latency or backlog
-  start to climb.
+- **Tested is not maximum.** A clean run at N clients does not mean N is the
+  limit. Use `capacity.mjs` (below), which raises the load step by step until
+  the SLO breaks.
 
 ## Chaos test: RabbitMQ outage
 
@@ -191,3 +191,98 @@ startup instead of silently losing data. A module test asserts a single
 Throughput numbers recorded before this fix count only the half of the stream
 that reached clients.
 
+
+## Capacity test: how many clients per gateway?
+
+`capacity.mjs` finds the most concurrent clients a gateway serves within an SLO.
+
+**How it works:**
+- **Messages.** It publishes synthetic prices to `tradex.prices` at a fixed `--rate`. Each message has the same fields `collector-price` sends, plus `seq` and `publishedAt`, so latency is measured end to end: publish → RabbitMQ → gateway → Socket.IO → client.
+- **Steps.** It adds clients step by step. Each step waits for every new client to connect and get its `subscribe` ack, waits `--settle` seconds, then measures for `--window` seconds.
+- **Clients.** Clients run in `--workers` child processes. They speak the Socket.IO v5 / Engine.IO v4 wire protocol directly over `ws`: namespace connect, acked subscribe, ping/pong. This keeps each client cheap, so the generator is not what breaks first. Each worker reports its own CPU and event-loop delay, so this can be checked in every result.
+- **Gateway CPU.** It is read from each container's cgroup `cpu.stat`, including the share of 100 ms periods in which the container hit its CPU limit and was throttled.
+
+**SLO** (a step passes only if all four hold):
+- p99 latency ≤ 100 ms;
+- ≤ 0.1% of expected messages missing;
+- no backlog on the gateway queues;
+- no failed connections.
+
+The capacity is the last step that passes.
+
+### Setup
+
+The stack is RabbitMQ plus two gateways and nothing else (`bench/docker-compose.bench.yml`):
+- Each gateway is capped at **1 vCPU** (`cpus: "1.0"`).
+- It uses the same image, `NODE_ENV` and logging driver as `docker-compose.prod.yml`.
+- It uses host networking, so Docker's port proxy is not on the path.
+- `collector-price` is not running.
+
+```bash
+docker compose -f bench/docker-compose.bench.yml up -d --build
+
+# one gateway
+node capacity.mjs --steps 4500,5000,5500,6000,6500,7000 --rate 10
+
+# two gateways, clients split evenly
+node capacity.mjs --targets http://127.0.0.1:3002,http://127.0.0.1:3003 \
+  --containers tradeus-bench-ws-gateway-1-1,tradeus-bench-ws-gateway-2-1 \
+  --steps 9000,10000,11000,12000 --rate 10
+```
+
+**Workload.** Every client subscribes to `BTCUSDT` `1m` and receives 10 price updates per second. That is a heavier stream per client than a chart on the live feed gets. The rate was chosen so that the gateway's CPU, not this machine's ~2 GB of free RAM, is what runs out. The figure that carries over to other workloads is deliveries per second per vCPU.
+
+**Machine.** i7-11800H (16 threads), 7 GB RAM, Docker, Node 20 in the gateway image.
+
+### Bug found with it: `stats` broadcast made connect storms O(N²)
+
+**The bug.** On every connect and every disconnect, `PriceGateway` and `SentimentGateway` sent a `stats` event with the client count to every connected client. As a result:
+- N clients connecting at once (for example after a deploy or a gateway restart) cost about N²/2 packets.
+- The frontend never listens for `stats`, so none of that traffic was used.
+
+**The profile.** The baseline run was profiled with `bench/docker-compose.profile.yml` while ramping to 4,000 clients (`results/profile-baseline-4000.cpuprofile.gz`; summarise it with `node bench/profile/top.mjs`). Inclusive time:
+- `broadcastStats`: **35.4%** of the gateway's sampled time;
+- `handlePriceEvent`, the actual price delivery: **21.5%**.
+
+**The fix.** `stats` is now coalesced: at most one broadcast per `STATS_BROADCAST_INTERVAL_MS` (1 s), carrying the latest count. A unit test checks that 1,000 connections produce 1 broadcast; the old code produced 1,000.
+
+Ramping one gateway (1 vCPU, 10 msg/s per client):
+
+| Step | Before: ramp time | Before: `stats` packets | After: ramp time | After: `stats` packets |
+|---|---|---|---|---|
+| 0 → 1,000 | 5.5 s | 493,250 | 2.1 s | 1,440 |
+| 1,000 → 2,000 | 15.0 s | 1,492,750 | 2.1 s | 3,458 |
+| 2,000 → 4,000 | 81.7 s | 5,987,000 | 4.8 s | 12,294 |
+| 4,000 → 8,000 | **758 s, 891 clients timed out** | 21,694,512 | **42.5 s, 0 failed** | 212,593 |
+
+**Memory.** Before the fix, the gateway's memory reached 1,233 MB during the last ramp; after the fix it reached 849 MB. Raw output: `results/capacity-baseline-1gw.json`, `results/capacity-after-1gw.json`.
+
+### Results: 1 vs 2 gateways
+
+Each configuration was run three times. The gateways were restarted before each run, and each step used a 5 s settle.
+
+| Gateways (1 vCPU each) | Max clients within SLO | First failing step | p99 at max | Deliveries/s at max | Gateway CPU at max |
+|---|---|---|---|---|---|
+| 1 | **5,000** in 3 of 3 runs | 5,500 | 48.6 / 49.1 / 50.8 ms | 50,000 | 0.56–0.59 cores |
+| 2 | **10,000** in 3 of 3 runs | 11,000 | 55.3 / 56.1 / 56.3 ms | 100,000 | 0.61–0.64 cores each |
+
+What the runs show:
+- **Scaling is linear.** Two replicas serve exactly twice the clients, because each one has its own queue and does not share work with the other.
+- **Nothing was lost.** No messages were dropped and no duplicates arrived at any step, including the failing ones: past the limit, messages arrive late rather than going missing.
+- **The generator was not the limit.** Each worker stayed at or below 22% CPU, with event-loop delay p99 ≤ 1.3 ms.
+
+Raw output: `results/capacity-{1gw,2gw}-run{1,2,3}.json`.
+
+**Where the limit comes from.** In the profile, the largest self time is `writev`: Socket.IO writes each message to each socket with its own syscall. The rest is engine.io's per-packet work.
+
+**Why it fails below 1.0 cores.** One price message fans out to ~5,500 sockets in a single synchronous loop of roughly 70 ms. When CFS throttling or GC lands in that loop, later messages queue up behind it, and p99 jumps from ~50 ms to over a second.
+
+**Sensitivity to settle time.** With a 60 s settle instead of 5 s, one gateway passed 5,500 clients (p99 48.8 ms, 0.56 cores) and failed at 6,000 (`results/capacity-1gw-settle60.json`, one run). With a 5 s settle, the 500 clients that just joined are still being sent their 500-candle snapshots during the window. The 3-run figures above are therefore the conservative ones: they include clients that are still arriving.
+
+`results/capacity-after-1gw-fine.json` and `results/capacity-after-2gw.json` are the exploratory single runs that came before the repeats. In one of them, two gateways also passed 11,000.
+
+### Caveats
+
+- **Single host.** The generator and the gateways share one machine, so there is no real network latency. The gateways are held to 1 vCPU each; the generator has the rest of the cores.
+- **Nginx is bypassed.** Nginx uses `ip_hash`, and every generated client comes from one source IP, so nginx would send all of them to the same gateway. Its `limit_conn 50` would also cap the run.
+- **One room.** All clients subscribe to the same symbol and interval. A message to a room is encoded once and written to every socket in it, so this measures fan-out cost.

@@ -1,0 +1,272 @@
+{
+  "config": {
+    "targets": [
+      "http://127.0.0.1:3002"
+    ],
+    "steps": [
+      5000,
+      5500,
+      6000,
+      6500,
+      7000,
+      7500
+    ],
+    "rate": 10,
+    "windowS": 30,
+    "settleS": 60,
+    "graceS": 3,
+    "workers": 8,
+    "connectRate": 500,
+    "connectTimeoutMs": 60000,
+    "maxPending": 200,
+    "sloP99Ms": 100,
+    "sloDropPct": 0.1,
+    "keepGoing": false,
+    "symbol": "BTCUSDT",
+    "interval": "1m",
+    "amqpUrl": "amqp://guest:***@127.0.0.1:5672",
+    "exchange": "tradex.prices",
+    "rabbitApi": "http://127.0.0.1:15672",
+    "rabbitAuth": "<redacted>",
+    "containers": [
+      "tradeus-bench-ws-gateway-1-1"
+    ],
+    "label": "1gw-settle60",
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/1gw-settle60.json"
+  },
+  "environment": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "hostThreads": 16,
+    "hostMemGB": 7,
+    "node": "v24.22.0",
+    "platform": "Linux 7.0.0-44-generic"
+  },
+  "maxClientsWithinSlo": 5500,
+  "firstFailure": 6000,
+  "steps": [
+    {
+      "clients": 5000,
+      "readyAtStart": 5000,
+      "ramp": {
+        "added": 5000,
+        "failed": 0,
+        "errors": {},
+        "ms": 11550,
+        "statsPacketsReceived": 26047,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 0.97,
+            "throttledPeriodsPct": 73.3,
+            "memMB": 325
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 301,
+        "expected": 1505000,
+        "received": 1505000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 50167,
+        "latencyMs": {
+          "p50": 21.2,
+          "p95": 40.5,
+          "p99": 45.2,
+          "p99.9": 53.8,
+          "max": 60.3
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.52,
+          "throttledPeriodsPct": 0,
+          "memMB": 377
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 8,
+        "maxLoopDelayP99Ms": 0.94,
+        "rssMB": 711
+      },
+      "slo": {
+        "pass": true,
+        "reasons": []
+      }
+    },
+    {
+      "clients": 5500,
+      "readyAtStart": 5500,
+      "ramp": {
+        "added": 500,
+        "failed": 0,
+        "errors": {},
+        "ms": 1962,
+        "statsPacketsReceived": 5280,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 0.98,
+            "throttledPeriodsPct": 89.5,
+            "memMB": 432
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 300,
+        "expected": 1650000,
+        "received": 1650000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 55000,
+        "latencyMs": {
+          "p50": 22.5,
+          "p95": 42.5,
+          "p99": 48.8,
+          "p99.9": 64.3,
+          "max": 74.8
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.56,
+          "throttledPeriodsPct": 0,
+          "memMB": 392
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 9,
+        "maxLoopDelayP99Ms": 1.14,
+        "rssMB": 718
+      },
+      "slo": {
+        "pass": true,
+        "reasons": []
+      }
+    },
+    {
+      "clients": 6000,
+      "readyAtStart": 6000,
+      "ramp": {
+        "added": 500,
+        "failed": 0,
+        "errors": {},
+        "ms": 2292,
+        "statsPacketsReceived": 10259,
+        "gateways": {
+          "tradeus-bench-ws-gateway-1-1": {
+            "cpuCores": 1,
+            "throttledPeriodsPct": 82.6,
+            "memMB": 452
+          }
+        }
+      },
+      "window": {
+        "seconds": 30,
+        "published": 300,
+        "expected": 1800000,
+        "received": 1800000,
+        "dropPct": 0,
+        "duplicates": 0,
+        "disconnects": 0,
+        "deliveriesPerSec": 60000,
+        "latencyMs": {
+          "p50": 25.6,
+          "p95": 54,
+          "p99": 284.1,
+          "p99.9": 451.8,
+          "max": 488.2
+        }
+      },
+      "gateways": {
+        "tradeus-bench-ws-gateway-1-1": {
+          "cpuCores": 0.69,
+          "throttledPeriodsPct": 4.7,
+          "memMB": 412
+        }
+      },
+      "broker": {
+        "before": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        },
+        "after": {
+          "ws-gateway.ws-gateway-1": {
+            "messages": 0,
+            "consumers": 1
+          },
+          "ws-gateway.ws-gateway-2": {
+            "messages": 0,
+            "consumers": 1
+          }
+        }
+      },
+      "generator": {
+        "workers": 8,
+        "maxWorkerCpuPct": 10.6,
+        "maxLoopDelayP99Ms": 0.97,
+        "rssMB": 660
+      },
+      "slo": {
+        "pass": false,
+        "reasons": [
+          "p99 284.1 ms > 100 ms"
+        ]
+      }
+    }
+  ]
+}

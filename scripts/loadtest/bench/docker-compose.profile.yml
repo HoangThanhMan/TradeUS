@@ -1,0 +1,14 @@
+# Overlay for docker-compose.bench.yml: run ws-gateway-1 under the V8 CPU
+# profiler. The profile is written to bench/profile/out/ when the container
+# stops (docker compose stop ws-gateway-1).
+#
+#   docker compose -f docker-compose.bench.yml -f docker-compose.profile.yml up -d
+#   ... load ...
+#   docker compose -f docker-compose.bench.yml -f docker-compose.profile.yml stop ws-gateway-1
+#   node profile/top.mjs profile/out/*.cpuprofile
+services:
+  ws-gateway-1:
+    # --cpu-prof is not accepted in NODE_OPTIONS, so pass it on the command line.
+    command: ["node", "--cpu-prof", "--cpu-prof-dir=/profile/out", "-r", "/profile/exit-on-signal.cjs", "dist/main.js"]
+    volumes:
+      - ./profile:/profile
