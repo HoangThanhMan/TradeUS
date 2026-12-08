@@ -5,7 +5,7 @@ Health check endpoints for Sentiment Service.
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response, status
 
 from app.config import settings
 from app.database import Database
@@ -14,7 +14,7 @@ router = APIRouter(tags=["Health"])
 
 
 @router.get("/health")
-async def health_check() -> dict[str, Any]:
+async def health_check(response: Response) -> dict[str, Any]:
     """
     Health check endpoint.
     Returns service health status and metadata.
@@ -34,6 +34,10 @@ async def health_check() -> dict[str, Any]:
     all_healthy = db_healthy and (
         rabbitmq_status in ("healthy", "disabled")
     )
+    # 503 when a hard dependency is down, so Docker healthchecks and
+    # depends_on: service_healthy see it; the body still says which one.
+    if not all_healthy:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
     return {
         "status": "ok" if all_healthy else "degraded",
