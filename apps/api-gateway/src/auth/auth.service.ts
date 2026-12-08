@@ -32,7 +32,7 @@ export class AuthService {
     this.userServiceUrl = this.configService.get<string>(
       'services.userService',
     )!;
-    this.jwtSecret = this.configService.get<string>('jwt.secret')!;
+    this.jwtSecret = this.configService.getOrThrow<string>('jwt.secret');
     this.refreshExpiry = this.configService.get<string>('jwt.refreshExpiry')!;
   }
 

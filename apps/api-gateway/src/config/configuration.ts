@@ -1,7 +1,8 @@
 export default () => ({
   port: parseInt(process.env.PORT || '3001', 10),
   jwt: {
-    secret: process.env.JWT_SECRET || 'tradex-dev-secret-key-2026',
+    // Presence is enforced by validateEnv at boot.
+    secret: process.env.JWT_SECRET as string,
     accessExpiry: process.env.JWT_ACCESS_EXPIRY || '15m',
     refreshExpiry: process.env.JWT_REFRESH_EXPIRY || '7d',
   },

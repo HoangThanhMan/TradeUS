@@ -128,12 +128,19 @@ RUN npm install --omit=dev
 # Copy built app (note: path changed due to WORKDIR change in builder)
 COPY --from=builder /app/apps/ws-gateway/dist ./dist
 
+# Create non-root user
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
+USER nodejs
+
 # Expose port
 EXPOSE 3001
 
-# Health check
+# Health check. Compose runs the replicas on 3002/3003, so follow $PORT
+# instead of assuming 3001.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-3001}/health || exit 1
 
 # Start the application
 CMD ["node", "dist/main.js"]

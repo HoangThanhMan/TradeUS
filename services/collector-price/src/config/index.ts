@@ -26,6 +26,8 @@ export interface Config {
     maxIntervalMs: number;
     maxAttempts: number;
   };
+  // Touched after successful publishes; read by the Docker HEALTHCHECK.
+  heartbeatFile: string;
 }
 
 export const config: Config = {
@@ -51,6 +53,7 @@ export const config: Config = {
     maxIntervalMs: parseInt(process.env.AMQP_RECONNECT_MAX_INTERVAL_MS || '10000', 10),
     maxAttempts: parseInt(process.env.AMQP_RECONNECT_MAX_ATTEMPTS || '30', 10),
   },
+  heartbeatFile: process.env.HEARTBEAT_FILE || '/tmp/collector-heartbeat',
 };
 
 export default config;

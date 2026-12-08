@@ -17,7 +17,7 @@ import { JwtStrategy, LocalAuthGuard } from '@tradex/auth-shared';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('jwt.secret'),
+        secret: configService.getOrThrow<string>('jwt.secret'),
         signOptions: {
           expiresIn: configService.get<string>('jwt.accessExpiry'),
         },
@@ -32,8 +32,7 @@ import { JwtStrategy, LocalAuthGuard } from '@tradex/auth-shared';
       provide: JwtStrategy,
       useFactory: (configService: ConfigService) => {
         return new JwtStrategy({
-          jwtSecret:
-            configService.get<string>('jwt.secret') || 'default-secret',
+          jwtSecret: configService.getOrThrow<string>('jwt.secret'),
         });
       },
       inject: [ConfigService],

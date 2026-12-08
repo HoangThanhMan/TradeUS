@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { JwtAuthGuard, RolesGuard } from '@tradex/auth-shared';
 import configuration from './config/configuration';
+import { validateEnv } from './config/env.validation';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import configuration from './config/configuration';
       isGlobal: true,
       load: [configuration],
       envFilePath: ['.env.local', '.env'],
+      validate: validateEnv,
     }),
     AuthModule,
     ProxyModule,
