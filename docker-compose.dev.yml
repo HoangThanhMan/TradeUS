@@ -13,6 +13,12 @@ x-common-env: &common-env
   JWT_ACCESS_EXPIRY: 15m
   JWT_REFRESH_EXPIRY: 7d
 
+# Published ports: the entry points (web :3000, nginx :80, api-gateway :3001,
+# ws-gateway :3002/:3003) listen on every interface; databases, brokers and
+# backend services bind 127.0.0.1 only. They stay reachable from this machine
+# for debugging, but not from the LAN: user-service, for one, has lookup routes
+# without a guard that assume only the gateway can reach them.
+
 services:
   # =============================================================================
   # Infrastructure Services
@@ -23,8 +29,8 @@ services:
     container_name: tradex-rabbitmq
     hostname: rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
@@ -43,7 +49,7 @@ services:
     image: mongo:7.0
     container_name: tradex-mongodb
     ports:
-      - "27017:27017" # Giữ lại để bạn debug bằng Compass/Studio3T
+      - "127.0.0.1:27017:27017" # Giữ lại để bạn debug bằng Compass/Studio3T
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
       MONGO_INITDB_ROOT_PASSWORD: password
@@ -63,7 +69,7 @@ services:
     image: redis:7-alpine
     container_name: tradex-redis
     ports:
-      - "6379:6379" # Giữ lại để debug
+      - "127.0.0.1:6379:6379" # Giữ lại để debug
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -80,8 +86,8 @@ services:
     container_name: tradex-qdrant
     restart: unless-stopped
     ports:
-      - "6333:6333" # REST API + dashboard at http://localhost:6333/dashboard
-      - "6334:6334" # gRPC
+      - "127.0.0.1:6333:6333" # REST API + dashboard at http://localhost:6333/dashboard
+      - "127.0.0.1:6334:6334" # gRPC
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
@@ -130,7 +136,7 @@ services:
     container_name: tradex-sentiment-service
     restart: unless-stopped
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
       ENVIRONMENT: development
       PORT: 8001
@@ -163,7 +169,7 @@ services:
     container_name: tradex-prediction-service
     restart: unless-stopped
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     environment:
       ENVIRONMENT: development
       PORT: 8002
@@ -195,7 +201,7 @@ services:
     container_name: tradex-chat-agent-service
     restart: unless-stopped
     ports:
-      - "8006:8006"
+      - "127.0.0.1:8006:8006"
     environment:
       ENVIRONMENT: development
       PORT: 8006
@@ -236,7 +242,7 @@ services:
     container_name: tradex-email-service
     restart: unless-stopped
     ports:
-      - "8003:8003"
+      - "127.0.0.1:8003:8003"
     environment:
       ENVIRONMENT: development
       PORT: 8003
@@ -259,7 +265,7 @@ services:
     container_name: tradex-symbol-alert-service
     restart: unless-stopped
     ports:
-      - "8004:8004"
+      - "127.0.0.1:8004:8004"
     environment:
       ENVIRONMENT: development
       PORT: 8004
@@ -292,7 +298,7 @@ services:
     container_name: tradex-symbol-subscription-service
     restart: unless-stopped
     ports:
-      - "8005:8005"
+      - "127.0.0.1:8005:8005"
     environment:
       ENVIRONMENT: development
       PORT: 8005
@@ -345,7 +351,7 @@ services:
       dockerfile: ./services/user-service/Dockerfile
     container_name: tradex-user-service
     ports:
-      - "3010:3010"
+      - "127.0.0.1:3010:3010"
     environment:
       <<: *common-env
       PORT: 3010
