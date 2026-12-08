@@ -42,5 +42,6 @@ Sentiment Service ──publish──▶ sentiment.exchange (sentiment.alert.BTC
 
 ```bash
 pip install -r requirements.txt
+pip install -e ../../packages/py-common   # shared RabbitMQ connection
 uvicorn app.main:app --reload --port 8004
 ```

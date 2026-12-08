@@ -13,6 +13,12 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
+# Shared Python code (packages/py-common). It lives outside this service's
+# build context, so compose passes it as the named context `py-common`; by hand:
+#   docker build --build-context py-common=packages/py-common <service dir>
+COPY --from=py-common . /tmp/py-common
+RUN pip install --no-cache-dir /tmp/py-common
+
 FROM python:3.11-slim as production
 
 WORKDIR /app
