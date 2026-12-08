@@ -380,7 +380,7 @@ Two design choices worth stating: **tools never raise** (a failure returns an er
 `apps/web/app/api/chatbot/route.ts` is a thin proxy to this service and keeps the original SSE wire format, so the frontend chat panel is unchanged.
 
 ### 🐳 Docker Compose
-All services are containerized and declared in `docker-compose.dev.yml` with explicit network topology, port bindings, and dependency ordering. Services include infrastructure (MongoDB, Redis, RabbitMQ, Qdrant), data collection, AI/ML, backend, WebSocket cluster, and load balancer. `docker-compose.prod.yml` is the deployment variant — see [`docs/deployment.md`](docs/deployment.md).
+All services are containerized and declared in `docker-compose.dev.yml` with explicit network topology, port bindings, and dependency ordering. Services include infrastructure (MongoDB, Redis, RabbitMQ, Qdrant), data collection, AI/ML, backend, WebSocket cluster, and load balancer. `docker-compose.prod.yml` is the deployment variant.
 
 ### 💳 VietQR Payment
 Admin configures bank account details once via the Admin Panel. The system uses the VietQR library to encode payment metadata into a standard QR code, which is rendered on the VIP checkout page. Users scan with any Vietnamese banking app — all fields pre-populated.

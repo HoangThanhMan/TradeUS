@@ -64,9 +64,6 @@ python -m scripts.search_news "ETF inflows" --symbol BTCUSDT
 python -m uvicorn app.main:app --port 8006
 ```
 
-See [`docs/sprint-3-demo.md`](../../docs/sprint-3-demo.md) for a captured
-end-to-end run.
-
 ### Without Docker or an API key
 
 Both dependencies are optional for development. `--qdrant-path` swaps the server
