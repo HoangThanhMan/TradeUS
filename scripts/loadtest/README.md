@@ -162,3 +162,32 @@ snapshot it would have sent ~5,000 requests to Binance. The p99 after the fix is
 the first subscriber per symbol, who still waits for the one real REST call;
 everyone else is served from memory.
 
+## Delivery check: duplicate price consumer
+
+`delivery-check.mjs` publishes `--count` synthetic prices to `tradex.prices`
+and counts how many reach each subscribed client, plus how many consumers sit on
+each gateway price queue. Every client should get every message, and each
+queue should have exactly one consumer.
+
+```bash
+node delivery-check.mjs --targets http://localhost:3002,http://localhost:3003 --count 400
+```
+
+**Bug found with it.** `PriceGatewayModule` re-declared `PriceConsumerService`,
+which `RabbitMQModule` already provides, so Nest built two instances. Both
+subscribed to the gateway's price queue, RabbitMQ round-robined messages between
+the two consumers, and the instance with no handlers discarded its half.
+
+| Run | Published | Received by the client | Consumers on `ws-gateway.ws-gateway-1` |
+|---|---|---|---|
+| Before fix | 400 | **200 (50%)** | 2 |
+| After fix | 400 | **400 (100%)**, also after a broker restart | 1 |
+
+The fix drops the duplicate provider. `AmqpConsumer.subscribe()` now also throws
+on a second subscribe to the same queue, so a repeat of this mistake fails at
+startup instead of silently losing data. A module test asserts a single
+`PriceConsumerService` instance. Raw output: `results/delivery-*.json`.
+
+Throughput numbers recorded before this fix count only the half of the stream
+that reached clients.
+
