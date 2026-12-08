@@ -133,6 +133,8 @@ services:
     build:
       context: ./services/sentiment-service
       dockerfile: Dockerfile
+      additional_contexts:
+        py-common: ./packages/py-common
     container_name: tradex-sentiment-service
     restart: unless-stopped
     ports:
@@ -166,6 +168,8 @@ services:
     build:
       context: ./services/prediction-service
       dockerfile: Dockerfile
+      additional_contexts:
+        py-common: ./packages/py-common
     container_name: tradex-prediction-service
     restart: unless-stopped
     ports:
@@ -239,6 +243,8 @@ services:
     build:
       context: ./services/email-service
       dockerfile: Dockerfile
+      additional_contexts:
+        py-common: ./packages/py-common
     container_name: tradex-email-service
     restart: unless-stopped
     ports:
@@ -262,6 +268,8 @@ services:
     build:
       context: ./services/symbol-alert-service
       dockerfile: Dockerfile
+      additional_contexts:
+        py-common: ./packages/py-common
     container_name: tradex-symbol-alert-service
     restart: unless-stopped
     ports:

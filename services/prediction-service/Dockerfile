@@ -26,6 +26,12 @@ RUN pip install --no-cache-dir --timeout 120 --retries 10 \
 # Phần còn lại từ PyPI. torch đã thoả nên pip bỏ qua, không tải lại.
 RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
 
+# Shared Python code (packages/py-common). It lives outside this service's
+# build context, so compose passes it as the named context `py-common`; by hand:
+#   docker build --build-context py-common=packages/py-common <service dir>
+COPY --from=py-common . /tmp/py-common
+RUN pip install --no-cache-dir /tmp/py-common
+
 # Copy application code
 COPY . .
 

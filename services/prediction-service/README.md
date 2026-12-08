@@ -89,6 +89,7 @@ source venv/bin/activate  # Linux/Mac
 
 # Install dependencies
 pip install -r requirements.txt
+pip install -e ../../packages/py-common   # shared RabbitMQ connection
 ```
 
 ### Configuration
