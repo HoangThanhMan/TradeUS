@@ -31,8 +31,7 @@ COPY apps/web ./
 # Trỏ dependency vào bản vừa build trong image.
 RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../../packages/shared-types"|g' package.json
 
-# --legacy-peer-deps: react 19.2 vs @react-three/fiber ^8 (peer react ^18).
-RUN npm install --legacy-peer-deps
+RUN npm install
 
 # Next 16 build bằng Turbopack, và Turbopack chỉ nạp module nằm TRONG "root" của
 # nó. Root được suy ra từ chỗ có lockfile. Thiếu 2 file này ở /app thì root =
