@@ -41,7 +41,7 @@ def test_liveness_endpoint(client):
 
 def test_buffer_status_endpoint(client):
     """Test buffer status endpoint."""
-    response = client.get("/api/predictions/buffer-status")
+    response = client.get("/predictions/buffer-status")
     assert response.status_code == 200
     data = response.json()
     assert "model_loaded" in data
@@ -50,7 +50,7 @@ def test_buffer_status_endpoint(client):
 
 def test_model_info_endpoint(client):
     """Test model info endpoint."""
-    response = client.get("/api/predictions/model-info")
+    response = client.get("/predictions/model-info")
     assert response.status_code == 200
     data = response.json()
     assert "loaded" in data
@@ -60,7 +60,7 @@ def test_model_info_endpoint(client):
 
 def test_symbols_endpoint(client):
     """Test symbols endpoint."""
-    response = client.get("/api/predictions/symbols")
+    response = client.get("/predictions/symbols")
     assert response.status_code == 200
     data = response.json()
     assert "symbols" in data
@@ -69,6 +69,6 @@ def test_symbols_endpoint(client):
 
 def test_predict_without_data(client):
     """Test prediction endpoint without sufficient data."""
-    response = client.get("/api/predictions/predict?symbol=BTCUSDT&interval=1h")
+    response = client.get("/predictions/predict?symbol=BTCUSDT&interval=1h")
     # Should return 400 or 503 depending on model status
     assert response.status_code in [400, 503]
