@@ -1,6 +1,6 @@
-# @tradex/auth-shared
+# @tradeus/auth-shared
 
-Shared authentication utilities for Trade-X microservices.
+Shared authentication utilities for TradeUS microservices.
 
 ## Features
 
@@ -13,7 +13,7 @@ Shared authentication utilities for Trade-X microservices.
 ## Installation
 
 ```bash
-npm install @tradex/auth-shared
+npm install @tradeus/auth-shared
 ```
 
 ## Usage
@@ -21,7 +21,7 @@ npm install @tradex/auth-shared
 ### JWT Service
 
 ```typescript
-import { JwtService } from '@tradex/auth-shared';
+import { JwtService } from '@tradeus/auth-shared';
 
 const jwtService = new JwtService({
   accessTokenSecret: process.env.JWT_ACCESS_SECRET,
@@ -44,7 +44,7 @@ const payload = jwtService.verifyAccessToken(token);
 ### Password Service
 
 ```typescript
-import { PasswordService } from '@tradex/auth-shared';
+import { PasswordService } from '@tradeus/auth-shared';
 
 const passwordService = new PasswordService(10); // salt rounds
 
@@ -67,8 +67,8 @@ import {
   CurrentUser,
   Roles,
   Public,
-} from '@tradex/auth-shared';
-import { UserRole, IJwtPayload } from '@tradex/shared-types';
+} from '@tradeus/auth-shared';
+import { UserRole, IJwtPayload } from '@tradeus/shared-types';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -97,7 +97,7 @@ export class UsersController {
 ```typescript
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
-import { JwtStrategy } from '@tradex/auth-shared';
+import { JwtStrategy } from '@tradeus/auth-shared';
 
 @Module({
   imports: [PassportModule],

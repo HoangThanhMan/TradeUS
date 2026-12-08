@@ -4,7 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
-import { AuthSharedModule } from '@tradex/auth-shared';
+import { AuthSharedModule } from '@tradeus/auth-shared';
 import { validateEnv } from './config/env.validation';
 
 @Module({

@@ -158,4 +158,4 @@ Consumers can subscribe using patterns:
 
 ## License
 
-UNLICENSED - Trade-X Internal
+UNLICENSED - TradeUS Internal

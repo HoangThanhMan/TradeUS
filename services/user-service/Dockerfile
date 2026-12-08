@@ -17,12 +17,12 @@ RUN npm install && npm run build
 
 # Build auth-shared
 WORKDIR /app/packages/auth-shared
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:../shared-types"|g' package.json
 RUN npm install --legacy-peer-deps && npm run build
 
 # Build database
 WORKDIR /app/packages/database
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../shared-types"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:../shared-types"|g' package.json
 RUN npm install --legacy-peer-deps && npm run build
 
 # Back to main app directory - use services/user-service structure to match project path
@@ -38,9 +38,9 @@ COPY services/user-service/tsconfig.build.json ./
 COPY services/user-service/nest-cli.json ./
 
 # Update package.json to use local paths
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:../../packages/shared-types"|g' package.json && \
-    sed -i 's|"@tradex/auth-shared": "\^1.0.0"|"@tradex/auth-shared": "file:../../packages/auth-shared"|g' package.json && \
-    sed -i 's|"@tradex/database": "\^1.0.0"|"@tradex/database": "file:../../packages/database"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:../../packages/shared-types"|g' package.json && \
+    sed -i 's|"@tradeus/auth-shared": "\^1.0.0"|"@tradeus/auth-shared": "file:../../packages/auth-shared"|g' package.json && \
+    sed -i 's|"@tradeus/database": "\^1.0.0"|"@tradeus/database": "file:../../packages/database"|g' package.json
 
 # Install dependencies
 RUN npm install --legacy-peer-deps
@@ -65,9 +65,9 @@ COPY --from=builder /app/packages/database ./packages/database
 COPY services/user-service/package.json ./
 
 # Update package.json to use local paths
-RUN sed -i 's|"@tradex/shared-types": "\^1.0.0"|"@tradex/shared-types": "file:./packages/shared-types"|g' package.json && \
-    sed -i 's|"@tradex/auth-shared": "\^1.0.0"|"@tradex/auth-shared": "file:./packages/auth-shared"|g' package.json && \
-    sed -i 's|"@tradex/database": "\^1.0.0"|"@tradex/database": "file:./packages/database"|g' package.json
+RUN sed -i 's|"@tradeus/shared-types": "\^1.0.0"|"@tradeus/shared-types": "file:./packages/shared-types"|g' package.json && \
+    sed -i 's|"@tradeus/auth-shared": "\^1.0.0"|"@tradeus/auth-shared": "file:./packages/auth-shared"|g' package.json && \
+    sed -i 's|"@tradeus/database": "\^1.0.0"|"@tradeus/database": "file:./packages/database"|g' package.json
 
 # Install production dependencies only
 RUN npm install --omit=dev --legacy-peer-deps

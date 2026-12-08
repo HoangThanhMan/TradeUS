@@ -2,7 +2,7 @@
 
 NestJS service that owns user accounts, roles, VIP status, VIP upgrade
 requests and the payment QR configuration. Data lives in MongoDB, through the
-schemas and base repository in `@tradex/database`.
+schemas and base repository in `@tradeus/database`.
 
 Clients do not call this service directly: the API gateway authenticates the
 request and forwards it here. Routes have no global prefix.
@@ -39,7 +39,7 @@ the Docker network.
 
 ```bash
 npm install
-npm run build --workspace=@tradex/shared-types --workspace=@tradex/database --workspace=@tradex/auth-shared
+npm run build --workspace=@tradeus/shared-types --workspace=@tradeus/database --workspace=@tradeus/auth-shared
 npm run start:dev --workspace=user-service
 ```
 

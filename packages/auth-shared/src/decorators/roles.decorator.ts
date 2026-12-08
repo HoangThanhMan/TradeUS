@@ -1,5 +1,5 @@
 import { SetMetadata } from '@nestjs/common';
-import { UserRole } from '@tradex/shared-types';
+import { UserRole } from '@tradeus/shared-types';
 
 export const ROLES_KEY = 'roles';
 

@@ -6,7 +6,7 @@ import { ConnectionStatus } from '../../types/trading.types';
 import { NavigationMenu } from './NavigationMenu';
 import { NotificationBell } from './NotificationBell';
 import { Plus_Jakarta_Sans } from 'next/font/google';
-import { UserRole } from '@tradex/shared-types';
+import { UserRole } from '@tradeus/shared-types';
 import { IconLogout } from '@tabler/icons-react';
 
 interface HeaderProps {

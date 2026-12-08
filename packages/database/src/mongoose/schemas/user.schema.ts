@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { IUser, UserRole, VipStatus, VipPlan } from '@tradex/shared-types';
+import { IUser, UserRole, VipStatus, VipPlan } from '@tradeus/shared-types';
 
 export type UserDocument = User & Document;
 

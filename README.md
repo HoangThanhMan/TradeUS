@@ -1,4 +1,4 @@
-# USTrading 📈
+# TradeUS 📈
 
 > **Trade Smarter, Not Harder** — A real-time cryptocurrency trading platform powered by AI-driven sentiment analysis, price prediction, and advanced backtesting.
 
@@ -22,7 +22,7 @@
 
 ## Overview
 
-USTrading is a full-stack microservices-based trading platform built for cryptocurrency market analysis. It combines real-time price data streaming, machine learning price prediction, AI-powered sentiment analysis, and a comprehensive backtesting engine — all in a single, unified interface.
+TradeUS is a full-stack microservices-based trading platform built for cryptocurrency market analysis. It combines real-time price data streaming, machine learning price prediction, AI-powered sentiment analysis, and a comprehensive backtesting engine — all in a single, unified interface.
 
 The system was designed to evolve through three architectural versions, scaling from a monolithic backend to a fully distributed microservices architecture with message broker, load balancing, and container orchestration.
 
@@ -211,7 +211,7 @@ collectedNewsSchema.index({ source: 1, published_at: -1 });
 
 ## Design Patterns
 
-| Pattern | Usage in USTrading |
+| Pattern | Usage in TradeUS |
 |---|---|
 | **Singleton** | `RedisService` — single shared Redis connection across the app |
 | **Factory** | `PaymentFactory` — creates `MonthlyPayment` or `YearlyPayment` handler by type |

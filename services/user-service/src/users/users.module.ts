@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { User, userSchema } from '@tradex/database';
-import { PasswordService } from '@tradex/auth-shared';
+import { User, userSchema } from '@tradeus/database';
+import { PasswordService } from '@tradeus/auth-shared';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UsersRepository } from './users.repository';

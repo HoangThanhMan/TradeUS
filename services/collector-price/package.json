@@ -1,8 +1,8 @@
 {
   "name": "collector-price",
   "version": "0.1.0",
-  "description": "Trade-X Price Collector Service - Binance WebSocket to RabbitMQ",
-  "author": "Trade-X Team",
+  "description": "TradeUS Price Collector Service - Binance WebSocket to RabbitMQ",
+  "author": "TradeUS Team",
   "private": true,
   "license": "UNLICENSED",
   "main": "dist/main.js",
@@ -16,8 +16,8 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@tradex/amqp-client": "*",
-    "@tradex/shared-types": "*",
+    "@tradeus/amqp-client": "*",
+    "@tradeus/shared-types": "*",
     "amqplib": "^0.10.4",
     "axios": "^1.13.2",
     "dotenv": "^16.3.1",

@@ -1,5 +1,5 @@
 """
-Trade-X Email Service
+TradeUS Email Service
 
 Asynchronous email delivery service powered by RabbitMQ.
 Uses Strategy Pattern for flexible email provider switching.
@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 setup_logging()
 
 app = FastAPI(
-    title="Trade-X Email Service",
+    title="TradeUS Email Service",
     description="Asynchronous email delivery via RabbitMQ with Strategy Pattern",
     version=settings.version,
     lifespan=lifespan,

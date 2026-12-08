@@ -9,8 +9,8 @@ import {
   VipRequestStatus,
   User,
   UserDocument 
-} from '@tradex/database';
-import { UpdateQrConfigDto, VipPlan, VipStatus, UserRole } from '@tradex/shared-types';
+} from '@tradeus/database';
+import { UpdateQrConfigDto, VipPlan, VipStatus, UserRole } from '@tradeus/shared-types';
 
 @Injectable()
 export class AdminService {

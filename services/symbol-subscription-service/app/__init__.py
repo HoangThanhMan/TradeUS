@@ -1,1 +1,1 @@
-# Trade-X Symbol Subscription Service - App Package
+# TradeUS Symbol Subscription Service - App Package

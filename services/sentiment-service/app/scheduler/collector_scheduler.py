@@ -275,7 +275,7 @@ class CollectorScheduler:
                     metadata = doc.get("metadata", {})
                     raw_symbol = metadata.get("symbol", None)
                     
-                    # Convert Yahoo symbol format (BTC-USD) to TradeX format (BTCUSDT)
+                    # Convert Yahoo symbol format (BTC-USD) to TradeUS format (BTCUSDT)
                     symbol_hint = None
                     if raw_symbol:
                         symbol_hint = self._convert_yahoo_symbol(raw_symbol)
@@ -341,7 +341,7 @@ class CollectorScheduler:
     
     @staticmethod
     def _convert_yahoo_symbol(yahoo_symbol: str) -> str:
-        """Convert Yahoo Finance symbol (e.g., BTC-USD) to TradeX format (e.g., BTCUSDT)."""
+        """Convert Yahoo Finance symbol (e.g., BTC-USD) to TradeUS format (e.g., BTCUSDT)."""
         symbol_map = {
             "BTC-USD": "BTCUSDT",
             "ETH-USD": "ETHUSDT",

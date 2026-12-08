@@ -1,5 +1,5 @@
 """
-Trade-X Sentiment Analysis Service
+TradeUS Sentiment Analysis Service
 
 A FastAPI-based service for analyzing market sentiment from various sources
 including news, social media, and financial reports.
@@ -136,7 +136,7 @@ def create_app() -> FastAPI:
     setup_logging()
 
     app = FastAPI(
-        title="Trade-X Sentiment Service",
+        title="TradeUS Sentiment Service",
         description="AI-powered market sentiment analysis service",
         version=settings.version,
         docs_url="/docs" if settings.environment != "production" else None,

@@ -1,5 +1,5 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { IJwtPayload } from '@tradex/shared-types';
+import { IJwtPayload } from '@tradeus/shared-types';
 
 /**
  * Decorator to extract current user from request

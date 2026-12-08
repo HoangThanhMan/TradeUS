@@ -14,7 +14,7 @@ import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { PriceConsumerService, PriceEvent } from '../rabbitmq/price-consumer.service';
-import { PriceMessage } from '@tradex/shared-types';
+import { PriceMessage } from '@tradeus/shared-types';
 import { BinanceHistoricalService } from '../services/binance-historical.service';
 import { Coalescer } from '../common/coalescer';
 

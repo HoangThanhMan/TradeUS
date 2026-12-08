@@ -15,7 +15,7 @@ import {
 } from '@tabler/icons-react';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 // 1. Import Enum VIPStatus từ shared-types
-import { VipStatus, UserRole } from '@tradex/shared-types';
+import { VipStatus, UserRole } from '@tradeus/shared-types';
 
 const WS_URL = process.env.NEXT_PUBLIC_PRICE_WS_URL || 'http://localhost/prices';
 // 2. Định nghĩa URL API Gateway (để fetch profile)

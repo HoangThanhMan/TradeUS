@@ -1,5 +1,5 @@
 """
-Trade-X Prediction Service
+TradeUS Prediction Service
 
 A FastAPI-based service for real-time cryptocurrency price predictions
 using LSTM models with price and sentiment data.
@@ -105,7 +105,7 @@ def create_app() -> FastAPI:
     setup_logging()
     
     app = FastAPI(
-        title="Trade-X Prediction Service",
+        title="TradeUS Prediction Service",
         description="""
         Real-time cryptocurrency price prediction service using LSTM models.
         

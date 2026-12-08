@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { Public } from '@tradex/auth-shared';
+import { Public } from '@tradeus/auth-shared';
 
 @Controller()
 export class AppController {

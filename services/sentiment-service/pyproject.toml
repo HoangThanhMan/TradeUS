@@ -1,9 +1,9 @@
 [project]
 name = "sentiment-service"
 version = "0.1.0"
-description = "Trade-X Sentiment Analysis Service - AI-powered market sentiment analysis"
+description = "TradeUS Sentiment Analysis Service - AI-powered market sentiment analysis"
 authors = [
-    { name = "Trade-X Team" }
+    { name = "TradeUS Team" }
 ]
 readme = "README.md"
 requires-python = ">=3.10"

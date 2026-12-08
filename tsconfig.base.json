@@ -24,10 +24,10 @@
     "experimentalDecorators": true,
     "baseUrl": ".",
     "paths": {
-      "@tradex/shared-types": ["./packages/shared-types/src"],
-      "@tradex/database": ["./packages/database/src"],
-      "@tradex/auth-shared": ["./packages/auth-shared/src"],
-      "@tradex/amqp-client": ["./packages/amqp-client/src"]
+      "@tradeus/shared-types": ["./packages/shared-types/src"],
+      "@tradeus/database": ["./packages/database/src"],
+      "@tradeus/auth-shared": ["./packages/auth-shared/src"],
+      "@tradeus/amqp-client": ["./packages/amqp-client/src"]
     }
   },
   "exclude": ["node_modules", "dist", "**/*.spec.ts"]

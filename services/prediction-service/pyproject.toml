@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "prediction-service"
 version = "0.1.0"
-description = "Trade-X Prediction Service - LSTM-based cryptocurrency price prediction"
+description = "TradeUS Prediction Service - LSTM-based cryptocurrency price prediction"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.109.0",

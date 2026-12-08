@@ -11,7 +11,7 @@ All routes are served under the global prefix `/api/v1`.
 - **Auth** (`/auth`): login, register, refresh, logout, current user. Login
   looks the user up through user-service and verifies the password here; the
   gateway then signs the access and refresh tokens.
-- **Guards**: `JwtAuthGuard` and `RolesGuard` from `@tradex/auth-shared` are
+- **Guards**: `JwtAuthGuard` and `RolesGuard` from `@tradeus/auth-shared` are
   registered globally, so every route needs a valid token unless it is marked
   `@Public()`, and `@Roles(UserRole.ADMIN)` restricts admin routes.
 - **Proxy** (`src/proxy/controllers`): forwards to the internal services.
@@ -48,7 +48,7 @@ host (the shared packages must be built first):
 
 ```bash
 npm install
-npm run build --workspace=@tradex/shared-types --workspace=@tradex/auth-shared
+npm run build --workspace=@tradeus/shared-types --workspace=@tradeus/auth-shared
 npm run start:dev --workspace=api-gateway
 ```
 

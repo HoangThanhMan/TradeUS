@@ -1,6 +1,6 @@
-# @tradex/amqp-client
+# @tradeus/amqp-client
 
-Shared RabbitMQ/AMQP client library for Trade-X microservices.
+Shared RabbitMQ/AMQP client library for TradeUS microservices.
 
 ## Features
 
@@ -12,7 +12,7 @@ Shared RabbitMQ/AMQP client library for Trade-X microservices.
 ## Installation
 
 ```bash
-npm install @tradex/amqp-client
+npm install @tradeus/amqp-client
 ```
 
 ## Usage
@@ -20,7 +20,7 @@ npm install @tradex/amqp-client
 ### Publisher
 
 ```typescript
-import { AmqpPublisher, AmqpConfig } from '@tradex/amqp-client';
+import { AmqpPublisher, AmqpConfig } from '@tradeus/amqp-client';
 
 const config: AmqpConfig = {
   url: 'amqp://guest:guest@localhost:5672',
@@ -41,7 +41,7 @@ await publisher.publish('routing.key', { data: 'hello' });
 ### Consumer
 
 ```typescript
-import { AmqpConsumer, AmqpConfig } from '@tradex/amqp-client';
+import { AmqpConsumer, AmqpConfig } from '@tradeus/amqp-client';
 
 const config: AmqpConfig = {
   url: 'amqp://guest:guest@localhost:5672',

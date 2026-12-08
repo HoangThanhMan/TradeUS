@@ -1,5 +1,5 @@
 """
-Trade-X Symbol Subscription Service
+TradeUS Symbol Subscription Service
 
 Manages user subscriptions to trading symbols (watchlists).
 """
@@ -51,7 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 setup_logging()
 
 app = FastAPI(
-    title="Trade-X Symbol Subscription Service",
+    title="TradeUS Symbol Subscription Service",
     description="Manage user watchlists / symbol subscriptions",
     version=settings.version,
     lifespan=lifespan,

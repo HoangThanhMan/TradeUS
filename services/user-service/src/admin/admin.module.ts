@@ -9,7 +9,7 @@ import {
   vipRequestSchema,
   User,
   userSchema,
-} from '@tradex/database';
+} from '@tradeus/database';
 
 @Module({
   imports: [

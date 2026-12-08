@@ -107,7 +107,7 @@ Raw output is in `results/chaos-rabbit-outage-*.json`.
 | After fix, run 2 | 100 / 100 | 0 | 0.9 s / 3.9 s | 4.0 s | 503 |
 | After fix, run 3 | 100 / 100 | 0 | 2.5 s / 2.7 s | 8.3 s | 503 |
 
-**Before the fix** the shared `@tradex/amqp-client` made one reconnect attempt
+**Before the fix** the shared `@tradeus/amqp-client` made one reconnect attempt
 and gave up when it failed, so a gateway kept every Socket.IO client connected
 but never streamed again, while its health check stayed green. A successful
 reconnect also resubscribed without the original options, turning the

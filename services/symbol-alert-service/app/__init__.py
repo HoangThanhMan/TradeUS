@@ -1,1 +1,1 @@
-# Trade-X Symbol Alert Service - App Package
+# TradeUS Symbol Alert Service - App Package

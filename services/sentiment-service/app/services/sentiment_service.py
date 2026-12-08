@@ -316,7 +316,7 @@ class SentimentService:
         )
 
     def _resolve_symbol_hint(self, news_input: NewsInput) -> Optional[str]:
-        """Convert symbol_hint to TradeX format (XXXUSDT) if provided."""
+        """Convert symbol_hint to TradeUS format (XXXUSDT) if provided."""
         if not news_input.symbol_hint:
             return None
         hint = news_input.symbol_hint.upper()

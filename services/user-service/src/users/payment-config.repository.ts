@@ -5,7 +5,7 @@ import {
   AbstractRepository,
   QrConfig,
   QrConfigDocument,
-} from '@tradex/database';
+} from '@tradeus/database';
 
 @Injectable()
 export class QRConfigRepository extends AbstractRepository<QrConfigDocument> {

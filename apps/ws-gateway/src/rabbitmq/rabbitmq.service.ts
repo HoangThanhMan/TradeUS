@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradex/amqp-client';
+import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradeus/amqp-client';
 import { reconnectPolicy } from './reconnect-policy';
 
 @Injectable()

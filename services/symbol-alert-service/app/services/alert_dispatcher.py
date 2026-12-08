@@ -127,7 +127,7 @@ async def _publish_email_request(
             f"<p><b>Phân tích:</b> {reason}</p>"
             f"<p><b>Điểm sentiment:</b> {sentiment:.2f}</p>"
             f"{link_html}"
-            f"<hr><p><i>USTrading Alert System</i></p>"
+            f"<hr><p><i>TradeUS Alert System</i></p>"
         )
 
         payload = {
@@ -136,7 +136,7 @@ async def _publish_email_request(
             "source": "symbol-alert-service",
             "data": {
                 "to": email,
-                "subject": f"[USTrading] {symbol} – {sentiment_label}",
+                "subject": f"[TradeUS] {symbol} – {sentiment_label}",
                 "body": email_body,
             },
         }

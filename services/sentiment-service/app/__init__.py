@@ -1,1 +1,1 @@
-# Trade-X Sentiment Service - App Package
+# TradeUS Sentiment Service - App Package

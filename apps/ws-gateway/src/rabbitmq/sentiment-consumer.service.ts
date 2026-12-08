@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradex/amqp-client';
+import { AmqpConsumer, AmqpConfig, AmqpLogger, ConnectionState } from '@tradeus/amqp-client';
 import { reconnectPolicy } from './reconnect-policy';
 import {
   SentimentMessage,
@@ -8,7 +8,7 @@ import {
   SentimentAlertMessage,
   BatchCompleteMessage,
   SentimentEventType,
-} from '@tradex/shared-types';
+} from '@tradeus/shared-types';
 
 export interface SentimentEvent {
   type: 'result' | 'alert' | 'batch_complete';

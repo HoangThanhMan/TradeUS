@@ -9,9 +9,9 @@ import {
   Req, // <--- 1. Thêm import Req
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradex/auth-shared';
-import { UpdateUserDto, UserRole, ChangePasswordDto } from '@tradex/shared-types';
-import type { IJwtPayload } from '@tradex/shared-types';
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradeus/auth-shared';
+import { UpdateUserDto, UserRole, ChangePasswordDto } from '@tradeus/shared-types';
+import type { IJwtPayload } from '@tradeus/shared-types';
 import type { Request } from 'express'; // <--- 2. Thêm type Request (nếu dùng express)
 
 @Controller('users')

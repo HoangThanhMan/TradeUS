@@ -1,7 +1,7 @@
 {
-  "name": "@tradex/amqp-client",
+  "name": "@tradeus/amqp-client",
   "version": "1.0.0",
-  "description": "Shared RabbitMQ/AMQP client for Trade-X microservices",
+  "description": "Shared RabbitMQ/AMQP client for TradeUS microservices",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
@@ -23,15 +23,15 @@
     "ts-jest": "^29.2.5"
   },
   "peerDependencies": {
-    "@tradex/shared-types": "*"
+    "@tradeus/shared-types": "*"
   },
   "keywords": [
     "rabbitmq",
     "amqp",
     "messaging",
-    "tradex"
+    "tradeus"
   ],
-  "author": "Trade-X Team",
+  "author": "TradeUS Team",
   "license": "ISC",
   "jest": {
     "testEnvironment": "node",

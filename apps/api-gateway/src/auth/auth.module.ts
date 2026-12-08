@@ -8,7 +8,7 @@ import { AuthService } from './auth.service';
 
 import { LocalStrategy } from './strategies/local.strategy';
 
-import { JwtStrategy, LocalAuthGuard } from '@tradex/auth-shared';
+import { JwtStrategy, LocalAuthGuard } from '@tradeus/auth-shared';
 
 @Module({
   imports: [

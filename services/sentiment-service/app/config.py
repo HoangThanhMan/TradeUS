@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     # Reddit API configuration (for data collection)
     reddit_client_id: str = ""
     reddit_client_secret: str = ""
-    reddit_user_agent: str = "TradeX-Sentiment-Bot/1.0"
+    reddit_user_agent: str = "TradeUS-Sentiment-Bot/1.0"
     reddit_subreddits: str = "cryptocurrency,bitcoin,ethereum,CryptoMarkets"
     reddit_post_limit: int = 25
 

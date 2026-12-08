@@ -10,9 +10,9 @@ import {
   Req,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradex/auth-shared';
-import { UserRole, VipPlan } from '@tradex/shared-types';
-import type { IJwtPayload } from '@tradex/shared-types';
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '@tradeus/auth-shared';
+import { UserRole, VipPlan } from '@tradeus/shared-types';
+import type { IJwtPayload } from '@tradeus/shared-types';
 import type { Request } from 'express';
 
 @Controller('admin')

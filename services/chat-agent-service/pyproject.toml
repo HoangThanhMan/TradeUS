@@ -1,7 +1,7 @@
 [project]
 name = "chat-agent-service"
 version = "0.1.0"
-description = "RAG + tool-calling market agent for TradeX"
+description = "RAG + tool-calling market agent for TradeUS"
 requires-python = ">=3.10"
 
 [tool.ruff]

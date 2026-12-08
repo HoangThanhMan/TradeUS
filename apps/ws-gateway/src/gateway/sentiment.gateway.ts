@@ -21,7 +21,7 @@ import {
   SentimentResultMessage,
   SentimentAlertMessage,
   BatchCompleteMessage,
-} from '@tradex/shared-types';
+} from '@tradeus/shared-types';
 
 interface SentimentSubscriptionPayload {
   symbols: string[];
