@@ -13,17 +13,10 @@ from pydantic import BaseModel, Field
 class EventType(str, Enum):
     """Event types for RabbitMQ messages."""
     
-    # News events
-    NEWS_RECEIVED = "news.received"
-    NEWS_COLLECTED = "news.collected"
-    
     # Sentiment events
     SENTIMENT_ANALYZED = "sentiment.analyzed"
     SENTIMENT_ALERT = "sentiment.alert"
     SENTIMENT_BATCH_COMPLETE = "sentiment.batch_complete"
-    
-    # Price events
-    PRICE_UPDATE = "price.update"
 
 
 class BaseMessage(BaseModel):
@@ -36,26 +29,6 @@ class BaseMessage(BaseModel):
     )
     source: str = Field(default="sentiment-service", description="Source service")
     correlation_id: Optional[str] = Field(None, description="Correlation ID for tracing")
-
-
-class NewsMessageData(BaseModel):
-    """Data payload for news messages."""
-    
-    title: str = Field(..., description="News title")
-    content: Optional[str] = Field(None, description="News content/body")
-    summary: Optional[str] = Field(None, description="News summary")
-    link: str = Field(..., description="News URL")
-    source: Optional[str] = Field(None, description="News source name")
-    symbol: Optional[str] = Field(None, description="Related crypto symbol")
-    published_at: Optional[datetime] = Field(None, description="Publication date")
-    metadata: Optional[dict[str, Any]] = Field(None, description="Additional metadata")
-
-
-class NewsMessage(BaseMessage):
-    """Schema for incoming news messages from collectors."""
-    
-    event: str = EventType.NEWS_RECEIVED.value
-    data: NewsMessageData
 
 
 class SentimentResultData(BaseModel):
@@ -116,21 +89,3 @@ class BatchCompleteMessage(BaseMessage):
     
     event: str = EventType.SENTIMENT_BATCH_COMPLETE.value
     data: BatchCompleteData
-
-
-class PriceUpdateData(BaseModel):
-    """Data payload for price update messages."""
-    
-    symbol: str = Field(..., description="Trading pair symbol")
-    price: float = Field(..., description="Current price")
-    change_percent: float = Field(..., description="24h change percentage")
-    volume: Optional[float] = Field(None, description="24h volume")
-    high_24h: Optional[float] = Field(None, description="24h high")
-    low_24h: Optional[float] = Field(None, description="24h low")
-
-
-class PriceUpdateMessage(BaseMessage):
-    """Schema for incoming price update messages."""
-    
-    event: str = EventType.PRICE_UPDATE.value
-    data: PriceUpdateData
