@@ -91,23 +91,32 @@ queue binding. Hệ quả:
 
 ## 3. Tầng realtime
 
-- `collector-price` subscribe 5 symbol (BTC, ETH, BNB, SOL, XRP) trên `wss://fstream.binance.com/stream`, publish với routing key `price.<symbol>`.
-- Gateway gom client vào **Socket.IO room** theo `symbol:interval` (vd `BTCUSDT:1m`); khi subscribe sẽ gửi trước **500 nến lịch sử** từ Binance REST.
+- `collector-price` subscribe 5 symbol (BTC, ETH, BNB, SOL, XRP; `BINANCE_SYMBOLS` trong compose) trên Binance **spot** `wss://stream.binance.com:9443`: kline 9 interval (1m → 1w) và một stream trade để dựng nến 1s. Publish với routing key `price.<symbol>`.
+- Gateway gom client vào **Socket.IO room** theo `symbol:interval` (vd `BTCUSDT:1m`); khi subscribe sẽ gửi trước **500 nến lịch sử** từ Binance REST. Snapshot này dùng chung: các request đồng thời cùng `symbol:interval` chỉ gọi Binance một lần, và kết quả được cache tối đa một cây nến.
 - Nginx dùng **`ip_hash`** vì state subscription nằm trong bộ nhớ gateway → client phải luôn quay về cùng gateway.
 - Giới hạn per-IP: `limit_req` 10 req/s (burst 20), `limit_conn` 50 kết nối.
 - Backend Nginx resolve lúc request (`resolver 127.0.0.11` + biến trong `proxy_pass`) để một service chết không làm Nginx không khởi động được.
 
-### Số liệu đo được (1 laptop 7 GB, không GPU, mọi container trên 1 host)
+### Số liệu đo được
 
-| Client đồng thời | Throughput | p50 | p95 | p99 | Lỗi |
-|---|---|---|---|---|---|
-| 50 (qua Nginx) | 52.8 msg/s | 2 ms | 4 ms | 5 ms | 0 |
-| 400 (200/gateway) | 466 msg/s | 3 ms | 6 ms | 8 ms | 0 |
-| **1,000 (500/gateway)** | **1,154 msg/s** | **5 ms** | **10 ms** | **13 ms** | **0** |
+Môi trường: 1 laptop (i7-11800H, 16 thread, 7 GB RAM), bộ sinh tải và service chạy chung 1 host. Script, file JSON gốc và cách chạy lại nằm trong [`scripts/loadtest/`](scripts/loadtest/README.md).
 
-- Broker: ingest ~118 msg/s, xuất ~235 msg/s (fan-out tới 2 gateway); backlog **0** suốt bài test.
-- Latency đo từ **gateway emit → client nhận**, *không* phải end-to-end từ Binance (collector chưa chuyển tiếp event time của Binance).
-- 1,000 là mức **đã test**, không phải mức giới hạn.
+**Capacity** (`capacity.mjs`):
+- Mỗi gateway giới hạn **1 vCPU**; mỗi client nhận 10 update/s.
+- SLO: p99 latency publish → client ≤ 100 ms, mất ≤ 0.1%.
+- Mỗi cấu hình chạy 3 lần.
+
+| Gateway | Client tối đa đạt SLO | p99 | Lượt gửi/s | Mất message |
+|---|---|---|---|---|
+| 1 | **5,000** (3/3 lần; gãy ở 5,500) | 49–51 ms | 50,000 | 0 |
+| 2 | **10,000** (3/3 lần; gãy ở 11,000) | 55–56 ms | 100,000 | 0 |
+
+- **Mở rộng tuyến tính 2.0×** vì mỗi replica có queue riêng.
+- **Nút cổ chai:** syscall `writev` của Socket.IO, một lần cho mỗi message tới mỗi socket.
+- **Bộ sinh tải không phải nút cổ chai:** CPU ≤ 22% mỗi worker, độ trễ event loop ≤ 1.3 ms.
+- **Load test gọi thẳng vào gateway, không qua Nginx:** mọi client chung một IP, nên `ip_hash` sẽ dồn hết vào một replica, và `limit_conn 50` cũng sẽ chặn.
+
+> Bảng cũ (1,000 client, 1,154 msg/s) đã bị bỏ, vì hai lý do. Thứ nhất, nó được đo khi bug consumer trùng (bảng bug bên dưới) vẫn còn, nên chỉ đếm một nửa luồng giá. Thứ hai, lần chạy đó không lưu file kết quả gốc.
 
 **Điểm yếu đã biết:** `ip_hash` chia theo IP chứ không theo tải (nhiều user sau
 một NAT dồn vào một gateway), và gateway restart sẽ mất subscription của client.
@@ -225,14 +234,18 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 
 | Phần | Lệnh | Test |
 |---|---|---|
-| `@tradex/amqp-client` | `npm test` | 8 test reconnect/resubscribe (mock amqplib, fake timers) |
+| `@tradex/amqp-client` | `npm test` | 9 test: reconnect/resubscribe (mock amqplib, fake timers), chặn subscribe trùng queue |
+| `ws-gateway` | `npx jest` | 10 test: cache snapshot + gộp request, wiring module (1 consumer), gộp broadcast `stats` |
 | `prediction-service` | `pytest tests/test_indicators.py` | 17 test indicator |
 | `chat-agent-service` | `pytest tests` | 58 test (Qdrant embedded + stub embedder) |
 | `sentiment-service` | `pytest tests/test_local_backend.py` | 14 test backend (2 tự skip khi không có torch) |
 | `user-service` | `npx jest` | 1 test |
 
 - Các suite trên đều **hermetic** (không cần MongoDB/RabbitMQ/API key/tải model). Các `tests/test_main.py` cần hạ tầng thật nên phải chạy kèm Docker Compose.
-- Chaos test RabbitMQ: `scripts/loadtest/chaos-rabbit-outage.mjs`, kết quả trước/sau trong `scripts/loadtest/README.md`.
+- Test có broker thật (kết quả trước/sau trong `scripts/loadtest/README.md`):
+  - `chaos-rabbit-outage.mjs`: tắt RabbitMQ khi đang chạy;
+  - `delivery-check.mjs`: đếm message tới client;
+  - `capacity.mjs`: tìm mức tải tối đa.
 
 ### Bug tiêu biểu và bài học
 
@@ -240,10 +253,13 @@ score + CrossEntropy cho emotion), 300,295 tham số train được (0.36% của
 |---|---|---|
 | 1 | Nginx không khởi động nếu một backend `upstream` chết (resolve hostname lúc parse config) → sập cả đường WebSocket | Thành phần dùng chung không được biến lỗi một service thành lỗi toàn hệ thống. Sửa bằng `resolver` + biến. |
 | 2 | `collector-price` ngừng publish ở 52,366 message nhưng health vẫn báo `klineConnected: true` | Health check phải đo **tiến triển** (thời gian từ message cuối), không chỉ trạng thái kết nối. *Chưa sửa.* |
-| 3 | `search_news` embed query đồng bộ trong async handler → 25 s | Chuyển sang `asyncio.to_thread` → **52 ms**. Một lời gọi CPU đồng bộ chặn mọi request khác. |
-| 4 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
-| 5 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
-| 6 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
+| 3 | `/health` tạo Qdrant client thứ hai → đụng lock của client đầu → báo lỗi giả | Health check chỉ quan sát, không cấp phát tài nguyên. |
+| 4 | Gmail app password và Gemini key bị commit làm default trong `config.py` | Xoá khỏi code không xoá khỏi git history — phải thu hồi credential. Key bị khoá đã chặn 4 hạng mục công việc. |
+| 5 | Test `app.controller.spec.ts` vẫn assert `"Hello World!"` mặc định — chưa từng được chạy | Test không chạy không phải coverage. Chạy thật một lần là lộ ra ngay. |
+| 6 | `@tradex/amqp-client` reconnect một lần rồi bỏ cuộc. Sau 33 s RabbitMQ sập, **0/100** client nhận lại giá, mà `/health` vẫn xanh. Lần resubscribe còn biến queue non-durable thành durable | Backoff mũ + jitter, resubscribe với option gốc, quá 30 lần thì thoát để container restart, `/health/ready` trả 503. Kết quả **100/100** client nhận lại giá, tất cả trong ≤ 5.6 s. |
+| 7 | Module khai báo lại `PriceConsumerService` → Nest tạo 2 instance → 2 consumer trên cùng queue, RabbitMQ round-robin, bản không có handler bỏ đi **50% giá** (200/400) | Provider trùng trong DI không báo lỗi. Thêm chặn subscribe trùng queue (lỗi ngay lúc khởi động) + test wiring module → 400/400. |
+| 8 | Mỗi connect/disconnect gửi `stats` tới **mọi** client → bão kết nối tốn O(N²) packet (frontend không dùng event này). Ramp 4k → 8k client mất 758 s, 891 kết nối timeout | Tìm ra nhờ profile (35% CPU). Gộp tối đa 1 lần/giây → 42.5 s, 0 lỗi. |
+| 9 | Mỗi subscribe gọi Binance REST một lần cho mỗi symbol → 1,000 client ≈ 5,000 request vào rate limit theo IP | Cache + gộp request đồng thời → 10 request cho 1,000 client. |
 
 ### Chưa có
 
