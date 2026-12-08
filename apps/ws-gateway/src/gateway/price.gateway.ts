@@ -10,12 +10,13 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
-import { Logger, OnModuleInit } from '@nestjs/common';
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { PriceConsumerService, PriceEvent } from '../rabbitmq/price-consumer.service';
 import { PriceMessage } from '@tradex/shared-types';
 import { BinanceHistoricalService } from '../services/binance-historical.service';
+import { Coalescer } from '../common/coalescer';
 
 interface SubscriptionPayload {
   symbols: string[];
@@ -36,7 +37,12 @@ interface ClientSubscription {
   transports: ['websocket', 'polling'],
 })
 export class PriceGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleInit
+  implements
+    OnGatewayInit,
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleInit,
+    OnModuleDestroy
 {
   @WebSocketServer()
   server: Server;
@@ -45,6 +51,8 @@ export class PriceGateway
   private readonly instanceId: string;
   private clientSubscriptions: Map<string, ClientSubscription> = new Map();
   private unsubscribeFromPrices: (() => void) | null = null;
+  // One `stats` broadcast per interval at most, not one per connect/disconnect.
+  private readonly statsBroadcast: Coalescer;
 
   constructor(
     private readonly configService: ConfigService,
@@ -52,6 +60,10 @@ export class PriceGateway
     private readonly binanceHistoricalService: BinanceHistoricalService,
   ) {
     this.instanceId = this.configService.get<string>('instanceId', 'ws-gateway-1');
+    this.statsBroadcast = new Coalescer(
+      () => this.broadcastStats(),
+      this.configService.get<number>('stats.broadcastIntervalMs', 1000),
+    );
   }
 
   afterInit(server: Server) {
@@ -66,6 +78,9 @@ export class PriceGateway
     );
   }
 
+  onModuleDestroy() {
+    this.statsBroadcast.cancel();
+  }
 
   handleConnection(client: Socket) {
     const clientId = client.id;
@@ -86,7 +101,7 @@ export class PriceGateway
       timestamp: Date.now(),
     });
 
-    this.broadcastStats();
+    this.statsBroadcast.schedule();
   }
 
   handleDisconnect(client: Socket) {
@@ -105,7 +120,7 @@ export class PriceGateway
     this.clientSubscriptions.delete(clientId);
     
     this.logger.log(`[${this.instanceId}] Client disconnected: ${clientId}`);
-    this.broadcastStats();
+    this.statsBroadcast.schedule();
   }
 
   @SubscribeMessage('subscribe')
