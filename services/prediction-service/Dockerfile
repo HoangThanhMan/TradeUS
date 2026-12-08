@@ -29,15 +29,19 @@ RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
 # Copy application code
 COPY . .
 
-# Create models directory
-RUN mkdir -p models
+# Create models directory, then drop root: the service only reads from /app.
+RUN mkdir -p models && \
+    useradd --create-home --shell /bin/bash appuser && \
+    chown -R appuser:appuser /app
+
+USER appuser
 
 # Expose port
 EXPOSE 8002
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://localhost:8002/health')" || exit 1
+    CMD python -c "import httpx; httpx.get('http://localhost:8002/health').raise_for_status()" || exit 1
 
 # Run the application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002"]

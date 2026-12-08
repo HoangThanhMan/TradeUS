@@ -73,7 +73,10 @@ RUN addgroup -g 1001 -S nodejs && \
 USER nodejs
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD node -e "console.log('healthy')" || exit 1
+# collector-price has no HTTP server. It touches HEARTBEAT_FILE (default
+# /tmp/collector-heartbeat) at most every 5 s while publishes to RabbitMQ
+# succeed; the container is unhealthy once that is more than 60 s old.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "const t=Number(require('fs').readFileSync(process.env.HEARTBEAT_FILE||'/tmp/collector-heartbeat','utf8'));process.exit(Date.now()-t<60000?0:1)"
 
 CMD ["node", "dist/main.js"]
