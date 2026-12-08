@@ -272,3 +272,33 @@ describe('AmqpConsumer reconnection', () => {
     expect(connectMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AmqpConsumer subscribe', () => {
+  it('rejects a second subscribe to the same queue instead of adding a competing consumer', async () => {
+    // Two consumers on one queue split its messages round-robin, and the
+    // subscription map can only restore one of them after a reconnect.
+    const conn = new FakeConnection();
+    connectMock.mockResolvedValueOnce(conn);
+
+    const consumer = makeConsumer();
+    await consumer.connect();
+    await consumer.subscribe(
+      'ws-gateway.ws-gateway-1',
+      ['price.#'],
+      jest.fn(),
+      PRICE_OPTIONS,
+    );
+
+    await expect(
+      consumer.subscribe(
+        'ws-gateway.ws-gateway-1',
+        ['price.#'],
+        jest.fn(),
+        PRICE_OPTIONS,
+      ),
+    ).rejects.toThrow(/already subscribed/i);
+    expect(conn.channel.consume).toHaveBeenCalledTimes(1);
+
+    await consumer.close();
+  });
+});

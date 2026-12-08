@@ -50,6 +50,12 @@ export class AmqpConsumer extends AmqpConnection {
     handler: MessageHandler<T>,
     options: ConsumeOptions = {},
   ): Promise<string> {
+    // A second consumer on the same queue would split its messages
+    // round-robin, and only one subscription per queue survives a reconnect.
+    if (this.subscriptions.has(queue)) {
+      throw new Error(`Already subscribed to queue ${queue}`);
+    }
+
     const subscription: Subscription = {
       queue,
       patterns,
