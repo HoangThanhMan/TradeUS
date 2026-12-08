@@ -28,22 +28,19 @@ export default function AuthPage() {
     setMounted(true);
   }, []);
 
-  const toggle = () => {
-    setMode((m) => (m === 'sign-in' ? 'sign-up' : 'sign-in'));
+  // Every switch between sign-in and sign-up starts from an empty form.
+  // Nothing is pre-filled: a public login page must not reveal an account's
+  // email.
+  const switchMode = (next: 'sign-in' | 'sign-up') => {
+    setMode(next);
+    setUsername('');
+    setEmail('');
+    setPassword('');
+    setConfirm('');
     setError('');
   };
 
-  useEffect(() => {
-    if (mode === 'sign-in') {
-      setEmail('admin@tradex.com');
-      setPassword('');
-    } else {
-      setUsername('');
-      setEmail('');
-      setPassword('');
-      setConfirm('');
-    }
-  }, [mode]);
+  const toggle = () => switchMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +83,7 @@ export default function AuthPage() {
         }
         await authService.register(email, password, username);
         alert('Registration Successful! Please login.');
-        setMode('sign-in');
+        switchMode('sign-in');
       }
     } catch (err: any) {
       console.error('Auth error:', err);
@@ -705,7 +702,7 @@ export default function AuthPage() {
                 <div className="form-content">
                   <div className="mode-switcher">
                     <button
-                      onClick={() => setMode('sign-in')}
+                      onClick={() => switchMode('sign-in')}
                       className={`mode-btn ${
                         mode === 'sign-in' ? 'active' : ''
                       }`}
@@ -714,7 +711,7 @@ export default function AuthPage() {
                       Sign In
                     </button>
                     <button
-                      onClick={() => setMode('sign-up')}
+                      onClick={() => switchMode('sign-up')}
                       className={`mode-btn ${
                         mode === 'sign-up' ? 'active' : ''
                       }`}
