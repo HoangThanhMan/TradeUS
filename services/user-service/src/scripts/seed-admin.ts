@@ -1,61 +1,75 @@
-// npx ts-node src/scripts/seed-admin.ts
+// Creates the admin account, or promotes an existing account to admin.
+//
+//   ADMIN_EMAIL=... ADMIN_PASSWORD=... [ADMIN_USERNAME=...] npm run seed:admin
+//
+// The credentials come from the environment only: nothing is hardcoded and the
+// password is never printed.
 
 import { NestFactory } from '@nestjs/core';
+import { NotFoundException } from '@nestjs/common';
 import { AppModule } from '../app.module';
 import { UsersService } from '../users/users.service';
-import { UserRole, VipStatus } from '@tradex/shared-types';
+import { UserRole } from '@tradex/shared-types';
 
-async function seedAdmin() {
-  const app = await NestFactory.createApplicationContext(AppModule);
-  
-  const usersService = app.get(UsersService);
-  
-  const adminEmail = 'admin@ustrading.com';
-  const adminPassword = 'Admin@123456';
-  const adminUsername = 'ustrading';
-  
-  try {
-    // Check if admin exists
-    const existingAdmin = await usersService.findByEmail(adminEmail).catch(() => null);
-    
-    if (existingAdmin) {
-      console.log('Admin user already exists:', adminEmail);
-      // Update role to ADMIN if not already
-      const userId = (existingAdmin as any)._id?.toString() || (existingAdmin as any).id;
-      if (userId) {
-        await usersService.updateRole(userId, UserRole.ADMIN);
-        console.log('Updated role to ADMIN');
-      }
-    } else {
-      // Create admin user
-      const admin = await usersService.create({
-        email: adminEmail,
-        password: adminPassword,
-        username: adminUsername,
-        name: 'System Administrator',
-      });
-      
-      // Get the user ID from the created user - try multiple ways
-      const userId = (admin as any)._id?.toString() 
-        || (admin as any).id?.toString()
-        || (admin as any)._doc?._id?.toString();
-      
-      if (userId) {
-        // Update role to ADMIN
-        await usersService.updateRole(userId, UserRole.ADMIN);
-        console.log('Admin user created successfully!');
-        console.log('Email:', adminEmail);
-        console.log('Password:', adminPassword);
-      } else {
-        console.log('Admin created but could not get ID to update role.');
-        console.log('Please manually update role in database.');
-      }
-    }
-  } catch (error) {
-    console.error('Error seeding admin:', error);
+const MIN_PASSWORD_LENGTH = 12;
+
+function readCredentials() {
+  const email = process.env.ADMIN_EMAIL?.trim();
+  const password = process.env.ADMIN_PASSWORD;
+  const username = process.env.ADMIN_USERNAME?.trim() || 'admin';
+
+  const problems: string[] = [];
+  if (!email) problems.push('ADMIN_EMAIL is not set');
+  if (!password) problems.push('ADMIN_PASSWORD is not set');
+  else if (password.length < MIN_PASSWORD_LENGTH) {
+    problems.push(`ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
-  
-  await app.close();
+  if (problems.length > 0) {
+    throw new Error(problems.join('; '));
+  }
+  return { email: email!, password: password!, username };
 }
 
-seedAdmin();
+function idOf(user: unknown): string {
+  return String((user as { _id: unknown })._id);
+}
+
+async function seedAdmin(): Promise<void> {
+  const { email, password, username } = readCredentials();
+
+  // Nest's own bootstrap logs are noise for a one-off script.
+  const app = await NestFactory.createApplicationContext(AppModule, {
+    logger: ['error', 'warn'],
+  });
+
+  try {
+    const usersService = app.get(UsersService);
+    const findUser = () =>
+      usersService.findByEmail(email).catch((error) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
+
+    let user = await findUser();
+    const created = user === null;
+    if (created) {
+      // create() always stores role USER; the promotion below makes it admin.
+      await usersService.create({ email, password, username });
+      user = await findUser();
+    }
+
+    await usersService.updateRole(idOf(user), UserRole.ADMIN);
+    console.log(
+      created
+        ? `Created admin user ${email}`
+        : `Promoted existing user ${email} to admin`,
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+seedAdmin().catch((error: Error) => {
+  console.error(`seed-admin failed: ${error.message}`);
+  process.exit(1);
+});
