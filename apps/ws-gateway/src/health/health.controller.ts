@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
 import { SentimentConsumerService } from '../rabbitmq/sentiment-consumer.service';
 import { AlertConsumerService } from '../rabbitmq/alert-consumer.service';
+import { BinanceHistoricalService } from '../services/binance-historical.service';
 
 @Controller('health')
 export class HealthController {
@@ -14,6 +15,7 @@ export class HealthController {
     private readonly prices: RabbitMQService,
     private readonly sentiment: SentimentConsumerService,
     private readonly alerts: AlertConsumerService,
+    private readonly historical: BinanceHistoricalService,
   ) {
     this.instanceId = this.configService.get<string>(
       'instanceId',
@@ -39,6 +41,8 @@ export class HealthController {
       instanceId: this.instanceId,
       uptime: Date.now() - this.startedAt,
       rabbitmq: this.broker(),
+      // Binance REST calls vs. snapshots served from cache or a shared request.
+      historical: this.historical.getStats(),
       timestamp: Date.now(),
     };
   }

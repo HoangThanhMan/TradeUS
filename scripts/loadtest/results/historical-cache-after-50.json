@@ -1,0 +1,91 @@
+{
+  "config": {
+    "targets": [
+      "http://localhost:3102",
+      "http://localhost:3103"
+    ],
+    "namespace": "/prices",
+    "clients": 50,
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "XRPUSDT"
+    ],
+    "interval": "1m",
+    "ramp": 10,
+    "warmupSec": 5,
+    "durationSec": 10,
+    "connectTimeoutMs": 10000,
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/hist-after-50.json"
+  },
+  "startedAt": "2026-12-08T09:01:00.066Z",
+  "rampSeconds": 5.1,
+  "measureWindowSeconds": 10,
+  "connections": {
+    "attempted": 50,
+    "subscribed": 50,
+    "failed": 0,
+    "liveAtMeasureStart": 50,
+    "droppedDuringMeasure": 0,
+    "byTarget": {
+      "http://localhost:3102": 25,
+      "http://localhost:3103": 25
+    },
+    "byGatewayInstance": {
+      "ws-gateway-1": 25,
+      "ws-gateway-2": 25
+    }
+  },
+  "messages": {
+    "priceTotal": 0,
+    "priceOtherSymbolsOrIntervals": 0,
+    "perSecond": 0,
+    "perClientPerSecond": 0,
+    "perSymbolPerClientPerSecond": {
+      "BTCUSDT": 0,
+      "ETHUSDT": 0,
+      "BNBUSDT": 0,
+      "SOLUSDT": 0,
+      "XRPUSDT": 0
+    },
+    "perClientInWindow": {
+      "min": 0,
+      "median": 0,
+      "max": 0,
+      "clientsWithZero": 50
+    },
+    "historicalSnapshotsReceived": 250,
+    "historicalSnapshotsExpected": 250,
+    "historicalLatencyMs": {
+      "samples": 250,
+      "p50": 4,
+      "p95": 140,
+      "p99": 334,
+      "max": 389
+    }
+  },
+  "latencyMs": {
+    "measures": "gateway emit -> client receive (not end-to-end from Binance)",
+    "samples": 0,
+    "min": null,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "rabbitmq": "not sampled (pass --rabbit-api)",
+  "errors": {},
+  "binanceRest": {
+    "code": "after (TTL cache + singleflight)",
+    "measuredBy": "BinanceHistoricalService \"Fetching historical data\" log lines, one per REST call (after the fix also /health historical.restCalls)",
+    "callsPerGateway": {
+      "ws-gateway-1": 5,
+      "ws-gateway-2": 5
+    },
+    "totalCalls": 10,
+    "snapshotsServed": 250
+  }
+}

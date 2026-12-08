@@ -38,6 +38,13 @@ export default () => ({
     origins: (process.env.CORS_ORIGINS || 'http://localhost:3000').split(','),
   },
   
+  // Binance REST snapshot cache shared by all subscribers (see
+  // BinanceHistoricalService). The TTL is further capped at one candle.
+  historical: {
+    cacheTtlMs: parseInt(process.env.HISTORICAL_CACHE_TTL_MS || '30000', 10),
+    cacheMaxEntries: parseInt(process.env.HISTORICAL_CACHE_MAX_ENTRIES || '200', 10),
+  },
+
   reconnect: {
     maxAttempts: parseInt(process.env.RECONNECT_MAX_ATTEMPTS || '30', 10),
     intervalMs: parseInt(process.env.RECONNECT_INTERVAL_MS || '1000', 10),

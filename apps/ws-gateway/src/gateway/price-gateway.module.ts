@@ -8,6 +8,6 @@ import { PriceConsumerService } from '../rabbitmq/price-consumer.service';
 @Module({
   imports: [RabbitMQModule],
   providers: [PriceGateway, BinanceHistoricalService, PriceConsumerService],
-  exports: [PriceGateway],
+  exports: [PriceGateway, BinanceHistoricalService],
 })
 export class PriceGatewayModule {}

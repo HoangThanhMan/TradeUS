@@ -120,6 +120,7 @@ const latencies = []; // ms, measured window only
 const perSymbolCount = Object.fromEntries(cfg.symbols.map((s) => [s, 0]));
 let otherPriceCount = 0; // price events for symbols/intervals we did not ask for
 let historicalReceived = 0;
+const historicalLatencies = []; // ms, subscribe sent -> each historical snapshot received
 let droppedDuringMeasure = 0;
 const rabbitSamples = []; // { t, totalBacklog, queues: { name: backlog } }
 
@@ -174,6 +175,7 @@ function startClient(index) {
   });
 
   socket.on('connect', () => {
+    c.subscribeSentAt = Date.now();
     socket
       .timeout(cfg.connectTimeoutMs)
       .emit('subscribe', { symbols: cfg.symbols, interval: cfg.interval }, (err, res) => {
@@ -193,6 +195,7 @@ function startClient(index) {
 
   socket.on('historical', () => {
     historicalReceived += 1;
+    if (c.subscribeSentAt) historicalLatencies.push(Date.now() - c.subscribeSentAt);
   });
 
   socket.on('price', (msg) => {
@@ -381,6 +384,18 @@ async function main() {
       },
       historicalSnapshotsReceived: historicalReceived,
       historicalSnapshotsExpected: subscribedAfterRamp * cfg.symbols.length,
+      historicalLatencyMs: (() => {
+        // subscribe sent -> historical snapshot received, per symbol; spans the
+        // gateway's Binance REST fetch (or its cache), so it is end-to-end.
+        const h = Float64Array.from(historicalLatencies).sort();
+        return {
+          samples: h.length,
+          p50: round(percentile(h, 50)),
+          p95: round(percentile(h, 95)),
+          p99: round(percentile(h, 99)),
+          max: h.length ? round(h[h.length - 1]) : null,
+        };
+      })(),
     },
     latencyMs: {
       measures: 'gateway emit -> client receive (not end-to-end from Binance)',
@@ -437,7 +452,8 @@ function printSummary(r) {
       `max=${m.perClientInWindow.max} zero=${m.perClientInWindow.clientsWithZero}`,
   );
   console.log(
-    `Historical    ${m.historicalSnapshotsReceived}/${m.historicalSnapshotsExpected} snapshots`,
+    `Historical    ${m.historicalSnapshotsReceived}/${m.historicalSnapshotsExpected} snapshots  ` +
+      `latency p50=${m.historicalLatencyMs.p50} p99=${m.historicalLatencyMs.p99} max=${m.historicalLatencyMs.max} ms`,
   );
   console.log(
     `Latency (ms)  p50=${l.p50} p95=${l.p95} p99=${l.p99} max=${l.max} (n=${l.samples})`,
