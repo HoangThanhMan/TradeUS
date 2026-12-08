@@ -1,0 +1,67 @@
+# Capacity benchmark stack: RabbitMQ + two ws-gateway replicas, nothing else.
+#
+# - Each gateway is capped at 1 vCPU (`cpus: "1.0"`), so results read as
+#   "per vCPU" and do not depend on how many cores the host has.
+# - Host networking: the load generator opens tens of thousands of sockets, and
+#   Docker's userland port proxy would otherwise sit on the path and use CPU of
+#   its own outside the gateway's limit.
+# - Same image, NODE_ENV and logging driver as docker-compose.prod.yml.
+# - collector-price is not started: capacity.mjs publishes synthetic prices at
+#   a fixed rate instead of the live Binance feed.
+#
+#   docker compose -f scripts/loadtest/bench/docker-compose.bench.yml up -d --build
+#   docker compose -f scripts/loadtest/bench/docker-compose.bench.yml down
+
+name: tradeus-bench
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-gateway: &gateway
+  image: tradeus-ws-gateway:bench
+  build:
+    context: ../../..
+    dockerfile: ./apps/ws-gateway/Dockerfile
+  network_mode: host
+  cpus: "1.0"
+  logging: *default-logging
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  ulimits:
+    nofile: { soft: 1048576, hard: 1048576 }
+
+x-gateway-env: &gateway-env
+  NODE_ENV: production
+  LOG_LEVEL: info
+  RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672
+  RABBITMQ_ROUTING_PATTERNS: price.#
+  CORS_ORIGINS: http://localhost:3000
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    network_mode: host
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ws-gateway-1:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      PORT: 3002
+      INSTANCE_ID: ws-gateway-1
+
+  ws-gateway-2:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      PORT: 3003
+      INSTANCE_ID: ws-gateway-2
