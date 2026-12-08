@@ -10,8 +10,6 @@
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
-    "@react-three/drei": "^9.92.0",
-    "@react-three/fiber": "^8.15.0",
     "@tabler/icons-react": "^3.36.1",
     "@tradex/shared-types": "^1.0.0",
     "axios": "^1.7.9",
@@ -22,15 +20,13 @@
     "react-dom": "19.2.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "socket.io-client": "^4.8.3",
-    "three": "^0.167.0"
+    "socket.io-client": "^4.8.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/three": "^0.160.0",
     "autoprefixer": "^10.4.0",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",

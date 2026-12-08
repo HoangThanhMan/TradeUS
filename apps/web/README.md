@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Web
 
-## Getting Started
+Next.js 16 / React 19 frontend: candlestick charts with drawing tools and
+indicators, multi-chart and multi-timeframe layouts, a backtester, sentiment
+and prediction panels, symbol alerts, and the admin screens for VIP requests.
 
-First, run the development server:
+## How it talks to the backend
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| What | Where | Env var (baked in at build time) |
+| --- | --- | --- |
+| REST | API gateway, `/api/v1` | `NEXT_PUBLIC_API_URL` |
+| Live prices | ws-gateway, Socket.IO namespace `/prices` | `NEXT_PUBLIC_PRICE_WS_URL` |
+| Alerts | ws-gateway, `/alerts` | `NEXT_PUBLIC_ALERT_WS_URL` |
+| Sentiment updates | ws-gateway, `/sentiment` | `NEXT_PUBLIC_SENTIMENT_WS_URL` |
+
+The chatbot goes through the Next route handler `app/api/chatbot/route.ts`,
+which calls chat-agent-service on the server side (`CHAT_AGENT_SERVICE_URL`,
+`CHAT_AGENT_TIMEOUT_MS`), so the browser never sees that service's address.
+
+## Layout
+
+```
+app/            routes (App Router): dashboard, multi-chart, multi-timeframe,
+                backtest, alerts, subscriptions, profile, vip-register, admin, auth
+src/components  chart tools, toolbars, page panels
+src/hooks       data and WebSocket hooks (useChartData, useRealtimeTicker, ...)
+src/services    REST clients, one per backend service
+src/types       shared front-end types
+src/utils       backtest engine, chart helpers
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Run
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install                                         # from the repo root
+npm run build --workspace=@tradex/shared-types
+npm run dev --workspace=web                         # http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Without overrides the app expects the backend from `docker-compose.dev.yml`:
+REST straight to the gateway on `http://localhost:3001/api/v1`, WebSockets
+through nginx on `http://localhost`.

@@ -140,3 +140,16 @@ vite.config.ts.timestamp-*
 
 # Turbo
 .turbo/
+# tsc output emitted next to sources (outDir is dist/, so these are stale)
+packages/*/src/**/*.js
+packages/*/src/**/*.d.ts
+packages/*/src/**/*.map
+apps/web/src/**/*.js
+apps/web/src/**/*.d.ts
+apps/web/src/**/*.map
+
+# Python tooling caches
+.ruff_cache/
+
+# Notebook checkpoints; the served copies live in services/prediction-service/models/
+notebook/*.pt
