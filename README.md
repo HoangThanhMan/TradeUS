@@ -9,6 +9,7 @@
 - [Overview](#overview)
 - [Features](#features)
 - [Architecture](#architecture)
+- [Real-time Price Pipeline](#real-time-price-pipeline)
 - [Tech Stack](#tech-stack)
 - [Database Design](#database-design)
 - [Design Patterns](#design-patterns)
@@ -77,7 +78,80 @@ System split into independent services: `User Service`, `Sentiment Service`, `Pr
 **Key architectural properties:**
 - **Performance**: RabbitMQ async processing + Redis caching reduce DB load and latency
 - **Scalability**: Each service scales independently; pub/sub allows new consumers without modifying publishers
-- **Reliability**: Service isolation prevents cascading failures; RabbitMQ persists messages when consumers are unavailable
+- **Reliability**: Service isolation prevents cascading failures. Alert emails go through durable RabbitMQ queues; live prices deliberately do not (see below), because a price that arrives late is already stale
+
+---
+
+## Real-time Price Pipeline
+
+```mermaid
+flowchart LR
+  B["Binance spot WebSocket<br/>klines 1m–1w + 1s trades"] --> C[collector-price]
+  C -- "price.{symbol}" --> X{{"RabbitMQ topic exchange<br/>tradex.prices"}}
+  X -- "price.#" --> Q1[["queue ws-gateway.ws-gateway-1<br/>non-durable, auto-delete"]]
+  X -- "price.#" --> Q2[["queue ws-gateway.ws-gateway-2<br/>non-durable, auto-delete"]]
+  Q1 --> G1["ws-gateway-1<br/>NestJS + Socket.IO"]
+  Q2 --> G2["ws-gateway-2<br/>NestJS + Socket.IO"]
+  R["Binance REST klines"] -.->|"snapshot on subscribe<br/>shared cache + coalescing"| G1 & G2
+  G1 & G2 --> N["Nginx (ip_hash)"]
+  N --> U["Browsers<br/>one room per symbol:interval"]
+```
+
+**Design choices:**
+- **One queue per gateway replica.** Every gateway receives every price, and Nginx spreads *connections*, not messages. A shared queue would round-robin, and each update would reach only the clients of one replica.
+- **Non-durable, auto-delete queues with auto-ack.** A price is worthless a second later, so nothing is persisted and a dead gateway leaves no queue filling up behind it.
+- **Nginx `ip_hash`.** Subscriptions live in the gateway's memory, and Socket.IO can fall back to HTTP long-polling, so a client must keep reaching the same replica.
+- **Snapshots on subscribe.** New subscribers get 500 historical candles from Binance REST. Concurrent requests for one `symbol:interval` share one call, and results are cached for up to one candle.
+- **Broker outages.** The gateway reconnects to RabbitMQ with exponential backoff and jitter, and restores each subscription with its original options. `/health/ready` returns 503 while the broker is unreachable.
+
+### Measured
+
+All numbers come from scripts in [`scripts/loadtest/`](scripts/loadtest/), and each table links to the raw JSON. They were measured on one laptop (i7-11800H, 16 threads, 7 GB RAM), with the load generator and the services on the same host.
+
+**Capacity** ([`capacity.mjs`](scripts/loadtest/capacity.mjs), [`results/capacity-{1gw,2gw}-run*.json`](scripts/loadtest/results/)):
+- Each gateway is capped at 1 vCPU.
+- Every client receives 10 price updates/s.
+- The SLO is p99 publish→client latency ≤ 100 ms, with ≤ 0.1% of messages missing.
+- Each configuration was run three times.
+
+| Gateways | Max clients within SLO | p99 at max | Deliveries/s | Lost messages |
+|---|---|---|---|---|
+| 1 | 5,000 (3/3 runs; fails at 5,500) | 49–51 ms | 50,000 | 0 |
+| 2 | 10,000 (3/3 runs; fails at 11,000) | 55–56 ms | 100,000 | 0 |
+
+**Bugs found and fixed while measuring:**
+
+| Problem | Before | After | Evidence |
+|---|---|---|---|
+| Each connect/disconnect broadcast `stats` to every client: O(N²) in a reconnect storm | 4k→8k clients: 758 s, 891 timeouts | 42.5 s, 0 failed | [`capacity-{baseline,after}-1gw.json`](scripts/loadtest/results/) |
+| A duplicate NestJS provider put a second, handler-less consumer on the price queue | 200 of 400 prices delivered | 400 of 400 | [`delivery-*.json`](scripts/loadtest/results/) |
+| The AMQP client gave up after one failed reconnect | 0 / 100 clients streaming after a 33 s broker outage | 100 / 100, all within 5.6 s | [`chaos-rabbit-outage-*.json`](scripts/loadtest/results/) |
+| One Binance REST call per symbol per subscribe | 250 calls for 50 clients | 10 calls for 1,000 clients | [`historical-cache-*.json`](scripts/loadtest/results/) |
+
+**Limits:**
+- Load tests connect to the gateways directly. With a single source IP, Nginx's `ip_hash` would send every client to one replica.
+- A gateway restart drops its clients' subscriptions. Clients must reconnect and subscribe again.
+
+### How to reproduce
+
+```bash
+cd scripts/loadtest && npm install
+
+# capacity: RabbitMQ + 2 gateways capped at 1 vCPU each, synthetic feed
+docker compose -f bench/docker-compose.bench.yml up -d --build
+node capacity.mjs --steps 4500,5000,5500,6000 --rate 10                      # 1 gateway
+node capacity.mjs --targets http://127.0.0.1:3002,http://127.0.0.1:3003 \
+  --containers tradeus-bench-ws-gateway-1-1,tradeus-bench-ws-gateway-2-1 \
+  --steps 9000,10000,11000,12000 --rate 10                                     # 2 gateways
+docker compose -f bench/docker-compose.bench.yml down
+
+# delivery check and broker outage, against the dev stack
+docker compose -f ../../docker-compose.dev.yml up -d rabbitmq ws-gateway-1 ws-gateway-2
+node delivery-check.mjs --count 400
+node chaos-rabbit-outage.mjs --clients 100 --outage 30
+```
+
+Method, every option, and the caveats for each test: [`scripts/loadtest/README.md`](scripts/loadtest/README.md).
 
 ---
 
@@ -162,8 +236,8 @@ collectedNewsSchema.index({ source: 1, published_at: -1 });
 ### Run the full stack
 
 ```bash
-git clone https://github.com/your-org/ustrading.git
-cd ustrading
+git clone https://github.com/HoangThanhMan/TradeUS.git
+cd TradeUS
 docker-compose -f docker-compose.dev.yml up --build
 ```
 
