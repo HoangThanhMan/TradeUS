@@ -5,12 +5,14 @@ import { AppController } from './app.controller';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
 import { AuthSharedModule } from '@tradex/auth-shared';
+import { validateEnv } from './config/env.validation';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env.local', '.env'],
+      validate: validateEnv,
     }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
@@ -22,7 +24,9 @@ import { AuthSharedModule } from '@tradex/auth-shared';
       inject: [ConfigService],
     }),
     AuthSharedModule.forRoot({
-      jwtSecret: process.env.JWT_SECRET || 'tradex-dev-secret-key-2026',
+      // Read after ConfigModule.forRoot above has loaded .env and run
+      // validateEnv, so the value is present here.
+      jwtSecret: process.env.JWT_SECRET as string,
       jwtAccessExpiry: process.env.JWT_ACCESS_EXPIRY || '15m',
       jwtRefreshExpiry: process.env.JWT_REFRESH_EXPIRY || '7d',
     }),
