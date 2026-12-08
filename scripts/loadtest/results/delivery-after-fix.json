@@ -1,0 +1,30 @@
+{
+  "config": {
+    "targets": [
+      "http://localhost:3102"
+    ],
+    "clientsPerTarget": 1,
+    "count": 400,
+    "gapMs": 5,
+    "symbol": "BTCUSDT",
+    "interval": "1m",
+    "amqpUrl": "amqp://guest:***@localhost:5679",
+    "exchange": "tradex.prices",
+    "rabbitApi": "http://localhost:15679",
+    "rabbitAuth": "<redacted>",
+    "out": "/tmp/claude-1000/s/942743680416/scratchpad/delivery-after.json"
+  },
+  "published": 400,
+  "perClient": [
+    {
+      "target": "http://localhost:3102",
+      "instanceId": "ws-gateway-1",
+      "received": 400,
+      "pct": 100
+    }
+  ],
+  "priceQueueConsumers": {
+    "ws-gateway.ws-gateway-1": 1
+  },
+  "pass": true
+}
