@@ -44,9 +44,8 @@ class Settings(BaseSettings):
     email_exchange: str = "email.exchange"
     email_routing_key: str = "email.send.alert"
 
-    # Alert notification exchange (publish to ws-gateway)
+    # Alert notification exchange (publish to ws-gateway as alert.notification.{symbol})
     alert_exchange: str = "alert.exchange"
-    alert_routing_key: str = "alert.notification.#"
 
     @property
     def cors_origins_list(self) -> list[str]:

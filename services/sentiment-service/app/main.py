@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize RabbitMQ connection
     if settings.enable_rabbitmq:
         try:
-            from app.rabbitmq import RabbitMQConnection, get_consumer, get_publisher
+            from app.rabbitmq import RabbitMQConnection, get_publisher
             
             await RabbitMQConnection.connect()
             logger.info("RabbitMQ connection established")
@@ -63,13 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             # Initialize publisher
             await get_publisher()
             logger.info("RabbitMQ publisher initialized")
-            
-            # Start consumers if enabled
-            if settings.enable_rabbitmq_consumer:
-                consumer = await get_consumer()
-                await consumer.start()
-                logger.info("RabbitMQ consumers started")
-                
+
         except Exception as e:
             logger.error(f"Failed to initialize RabbitMQ: {e}")
             if settings.environment == "production":
@@ -127,12 +121,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Close RabbitMQ
     if settings.enable_rabbitmq:
         try:
-            from app.rabbitmq import RabbitMQConnection, get_consumer
-            
-            if settings.enable_rabbitmq_consumer:
-                consumer = await get_consumer()
-                await consumer.stop()
-            
+            from app.rabbitmq import RabbitMQConnection
+
             await RabbitMQConnection.close()
             logger.info("RabbitMQ connection closed")
         except Exception as e:

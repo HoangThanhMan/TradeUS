@@ -20,13 +20,10 @@ logger = logging.getLogger(__name__)
 
 
 # Exchange and queue names - Must match collector-price service
-# Collector uses: exchange="tradex.prices", routing_key="price.{symbol}" or "price.historical.{symbol}"
+# Collector publishes to exchange="tradex.prices" with routing_key="price.{symbol}"
 PRICE_EXCHANGE = "tradex.prices"
 PRICE_QUEUE = "prediction.price.queue"
 PRICE_ROUTING_KEY = "price.#"  # Match: price.btcusdt, price.ethusdt, etc.
-
-HISTORICAL_QUEUE = "prediction.historical.queue"
-HISTORICAL_ROUTING_KEY = "price.historical.#"  # Match: price.historical.btcusdt, etc.
 
 
 class PredictionConsumer:
@@ -67,14 +64,7 @@ class PredictionConsumer:
             )
             self._tasks.append(price_task)
             
-            # Start historical data consumer
-            historical_task = asyncio.create_task(
-                self._consume_historical_data(),
-                name="historical_consumer"
-            )
-            self._tasks.append(historical_task)
-            
-            logger.info("RabbitMQ price consumers started")
+            logger.info("RabbitMQ price consumer started")
             logger.info(f"Sentiment will be fetched from: {settings.sentiment_service_url}")
             
         except Exception as e:
@@ -135,43 +125,6 @@ class PredictionConsumer:
                 # Retry after delay
                 await asyncio.sleep(5)
                 asyncio.create_task(self._consume_price_updates())
-    
-    async def _consume_historical_data(self) -> None:
-        """Consume historical candlestick data for buffer initialization."""
-        try:
-            channel = await RabbitMQConnection.get_channel()
-            
-            exchange = await channel.declare_exchange(
-                PRICE_EXCHANGE,
-                ExchangeType.TOPIC,
-                durable=True,
-            )
-            
-            queue = await channel.declare_queue(
-                HISTORICAL_QUEUE,
-                durable=True,
-                arguments={
-                    "x-message-ttl": 300000,  # 5 minutes TTL
-                },
-            )
-            
-            await queue.bind(exchange, HISTORICAL_ROUTING_KEY)
-            
-            logger.info(f"Listening for historical data on {HISTORICAL_QUEUE}")
-            
-            async with queue.iterator() as queue_iter:
-                async for message in queue_iter:
-                    if not self._running:
-                        break
-                    await self._process_historical_message(message)
-                    
-        except asyncio.CancelledError:
-            logger.info("Historical consumer cancelled")
-        except Exception as e:
-            logger.error(f"Historical consumer error: {e}")
-            if self._running:
-                await asyncio.sleep(5)
-                asyncio.create_task(self._consume_historical_data())
     
     async def _fetch_sentiment_from_service(self, symbol: str) -> float:
         """
@@ -257,59 +210,6 @@ class PredictionConsumer:
                 logger.warning("Invalid JSON in price message")
             except Exception as e:
                 logger.error(f"Error processing price message: {e}")
-    
-    async def _process_historical_message(self, message: IncomingMessage) -> None:
-        """
-        Process historical candlestick data to initialize buffer.
-        
-        Expected message format (HistoricalDataMessage):
-        {
-            "symbol": "BTCUSDT",
-            "interval": "1h",
-            "source": "binance-futures",
-            "dataType": "historical",
-            "count": 100,
-            "data": [
-                {"time": 123456, "open": 100, "high": 101, "low": 99, "close": 100.5, "volume": 1000, "quoteVolume": 100000},
-                ...
-            ],
-            "fetchedAt": 1234567890
-        }
-        """
-        async with message.process():
-            try:
-                data = json.loads(message.body.decode())
-                
-                symbol = data.get("symbol", "").upper()
-                interval = data.get("interval", settings.default_interval)
-                candles = data.get("data", [])
-                
-                if not symbol or not candles:
-                    logger.warning(f"Historical message missing symbol or data")
-                    return
-                
-                logger.info(f"Received {len(candles)} historical candles for {symbol}/{interval}")
-                
-                # Add each candle to buffer - note: CandlestickData uses "time" not "timestamp"
-                for candle in candles:
-                    price_data = {
-                        "open": float(candle.get("open", 0)),
-                        "high": float(candle.get("high", 0)),
-                        "low": float(candle.get("low", 0)),
-                        "close": float(candle.get("close", 0)),
-                        "volume": float(candle.get("volume", 0)),
-                        "timestamp": candle.get("time"),  # CandlestickData uses "time"
-                    }
-                    model_manager.update_price_buffer(symbol, interval, price_data)
-                
-                buffer_status = model_manager.get_buffer_status()
-                status = buffer_status.get(symbol, {}).get(interval, {})
-                logger.info(f"Buffer initialized for {symbol}/{interval}: {status}")
-                
-            except json.JSONDecodeError:
-                logger.warning("Invalid JSON in historical message")
-            except Exception as e:
-                logger.error(f"Error processing historical message: {e}")
 
 
 # Consumer singleton

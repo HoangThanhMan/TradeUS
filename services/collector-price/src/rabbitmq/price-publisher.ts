@@ -1,5 +1,5 @@
 import { AmqpPublisher, AmqpConfig, AmqpLogger } from '@tradex/amqp-client';
-import { PriceMessage, CandlestickData, HistoricalDataMessage } from '@tradex/shared-types';
+import { PriceMessage } from '@tradex/shared-types';
 import config from '../config';
 import logger from '../logger';
 
@@ -54,41 +54,6 @@ export class PricePublisher {
   async publish(message: PriceMessage): Promise<boolean> {
     const routingKey = `${this.routingKeyPrefix}.${message.symbol.toLowerCase()}`;
     return this.publisher.publish(routingKey, message);
-  }
-
-  /** Publish historical candlestick data
-   * @param symbol - Trading symbol
-   * @param interval - Candlestick interval
-   * @param data - Array of candlestick data
-   * @returns true if published successfully, false otherwise
-   */
-  async publishHistoricalData(
-    symbol: string,
-    interval: string,
-    data: CandlestickData[]
-  ): Promise<boolean> {
-    const routingKey = `${this.routingKeyPrefix}.historical.${symbol.toLowerCase()}`;
-    
-    const message: HistoricalDataMessage = {
-      symbol: symbol.toUpperCase(),
-      interval,
-      source: 'binance-futures',
-      dataType: 'historical',
-      count: data.length,
-      data,
-      fetchedAt: Date.now(),
-    };
-
-    const result = await this.publisher.publish(routingKey, message);
-    
-    if (result) {
-      logger.info(
-        { symbol, interval, count: data.length, routingKey },
-        'Historical data published'
-      );
-    }
-
-    return result;
   }
 
   /**

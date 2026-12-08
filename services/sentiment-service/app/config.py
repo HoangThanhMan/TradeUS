@@ -38,7 +38,6 @@ class Settings(BaseSettings):
     # RabbitMQ configuration
     rabbitmq_url: str = "amqp://guest:guest@localhost:5672"
     enable_rabbitmq: bool = True  # Set to False to disable RabbitMQ
-    enable_rabbitmq_consumer: bool = True  # Enable/disable message consumers
     
     # Sentiment alert threshold
     sentiment_alert_threshold: float = 0.8  # Trigger alert when |sentiment| >= threshold

@@ -3,7 +3,7 @@ RabbitMQ message schemas for Prediction Service.
 """
 
 from datetime import datetime, timezone
-from typing import Optional, Any, List
+from typing import Optional, Any
 from enum import Enum
 
 from pydantic import BaseModel, Field
@@ -14,7 +14,6 @@ class EventType(str, Enum):
     
     # Price events (from collector-price via RabbitMQ)
     PRICE_UPDATE = "price.update"
-    PRICE_HISTORICAL = "price.historical"
     
     # Sentiment events (from sentiment-service)
     SENTIMENT_ANALYZED = "sentiment.analyzed"
@@ -62,29 +61,6 @@ class PriceMessage(BaseModel):
     quoteVolume: Optional[float] = None
     timestamp: int
     source: str
-
-
-class CandlestickData(BaseModel):
-    """Individual candlestick data."""
-    
-    timestamp: int
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float
-
-
-class HistoricalDataMessage(BaseModel):
-    """Schema for historical candlestick data."""
-    
-    symbol: str
-    interval: str
-    source: str
-    dataType: str
-    count: int
-    data: List[CandlestickData]
-    fetchedAt: int
 
 
 class SentimentData(BaseModel):

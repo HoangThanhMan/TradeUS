@@ -377,15 +377,13 @@ GET {{base_url}}/collect/status
 
 ## RabbitMQ Integration
 
-The service integrates with RabbitMQ for async communication with other microservices.
-
-### Exchanges & Queues
+The service only publishes to RabbitMQ; it consumes nothing. News comes in through the
+collectors (Reddit, Yahoo) on a schedule or via the `/collect` API. See
+[`docs/messaging.md`](../../docs/messaging.md) for the whole topology.
 
 | Exchange | Type | Description |
 |----------|------|-------------|
-| `sentiment.exchange` | topic | Publishes sentiment results |
-| `news.exchange` | topic | Receives news for analysis |
-| `price.exchange` | topic | Receives price updates |
+| `sentiment.exchange` | topic | Publishes sentiment results, alerts and batch notifications |
 
 ### Routing Keys
 
