@@ -2,16 +2,35 @@
 Basic tests for Sentiment Service endpoints.
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
+from app.database import Database
 from app.main import app
+from app.rabbitmq import RabbitMQConnection
 
 
 @pytest.fixture
 def client() -> TestClient:
     """Create test client."""
     return TestClient(app)
+
+
+@pytest.fixture
+def dependencies(monkeypatch: pytest.MonkeyPatch):
+    """
+    Stub MongoDB and RabbitMQ so the health routes can be tested without
+    either running. Tests flip the stubs to simulate an outage.
+    """
+    db = AsyncMock(return_value=True)
+    rabbitmq = AsyncMock(return_value={"status": "healthy", "connected": True})
+    monkeypatch.setattr(settings, "enable_rabbitmq", True)
+    monkeypatch.setattr(Database, "health_check", db)
+    monkeypatch.setattr(RabbitMQConnection, "health_check", rabbitmq)
+    return db, rabbitmq
 
 
 class TestRootEndpoints:
@@ -37,20 +56,44 @@ class TestRootEndpoints:
 class TestHealthEndpoints:
     """Tests for health check endpoints."""
 
-    def test_health(self, client: TestClient) -> None:
-        """Test health endpoint."""
+    def test_health_ok_when_dependencies_are_up(self, client: TestClient, dependencies) -> None:
         response = client.get("/health")
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ok"
+        assert data["checks"]["mongodb"] == "healthy"
+        assert data["checks"]["rabbitmq"] == "healthy"
         assert "timestamp" in data
 
-    def test_ready(self, client: TestClient) -> None:
-        """Test readiness endpoint."""
+    def test_health_degraded_when_mongodb_is_down(self, client: TestClient, dependencies) -> None:
+        db, _ = dependencies
+        db.return_value = False
+
+        data = client.get("/health").json()
+        assert data["status"] == "degraded"
+        assert data["checks"]["mongodb"] == "unhealthy"
+
+    def test_health_degraded_when_rabbitmq_check_raises(self, client: TestClient, dependencies) -> None:
+        _, rabbitmq = dependencies
+        rabbitmq.side_effect = ConnectionError("broker down")
+
+        data = client.get("/health").json()
+        assert data["status"] == "degraded"
+        assert data["checks"]["rabbitmq"] == "unhealthy"
+
+    def test_ready_when_dependencies_are_up(self, client: TestClient, dependencies) -> None:
         response = client.get("/ready")
         assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "ready"
+        assert response.json() == {"status": "ready", "mongodb": "ready", "rabbitmq": "ready"}
+
+    def test_not_ready_when_rabbitmq_is_disconnected(self, client: TestClient, dependencies) -> None:
+        _, rabbitmq = dependencies
+        rabbitmq.return_value = {"status": "disconnected", "connected": False}
+
+        data = client.get("/ready").json()
+        assert data["status"] == "not_ready"
+        assert data["rabbitmq"] == "not_ready"
+        assert data["mongodb"] == "ready"
 
     def test_live(self, client: TestClient) -> None:
         """Test liveness endpoint."""
