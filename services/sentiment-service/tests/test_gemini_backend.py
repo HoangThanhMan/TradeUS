@@ -63,7 +63,10 @@ def gemini(monkeypatch):
     def handler(request):
         state["requests"].append(json.loads(request.content))
         queue = state["responses"]
-        return queue.pop(0) if len(queue) > 1 else queue[0]
+        response = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(response, Exception):
+            raise response
+        return response
 
     client = genai.Client(
         api_key="test-key",
@@ -166,8 +169,40 @@ class TestGeminiClient:
         with pytest.raises(InvalidSentimentOutput):
             asyncio.run(analyze_with_gemini("prompt"))
 
-    @pytest.mark.parametrize("status", [403, 429, 500, 503])
-    def test_api_errors_are_unavailable_and_do_not_leak_the_body(self, gemini, status):
+    @pytest.mark.parametrize(
+        "failure", [reply({}, 503), reply({}, 504), httpx.ReadTimeout("slow")]
+    )
+    def test_a_busy_model_is_asked_again(self, gemini, failure):
+        """One overloaded answer used to end the whole sweep."""
+        gemini["responses"] = [failure, failure, reply(GOOD)]
+
+        output, _ = asyncio.run(analyze_with_gemini("prompt"))
+
+        assert output.sentiment == 0.6
+        assert len(gemini["requests"]) == 3
+
+    def test_retries_are_spaced_like_any_other_call(self, gemini, monkeypatch):
+        """They count against the same per-minute quota."""
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(round(seconds))
+
+        monkeypatch.setattr(gemini_client, "_sleep", sleep)
+        monkeypatch.setattr(gemini_client, "_next_slot", 0.0)
+        monkeypatch.setattr(settings, "gemini_min_interval_seconds", 5.0)
+        gemini["responses"] = [reply({}, 503), reply(GOOD)]
+
+        asyncio.run(analyze_with_gemini("prompt"))
+
+        assert waits == [0, 5]
+
+    @pytest.mark.parametrize(
+        ("status", "requests"), [(403, 1), (429, 1), (500, 3), (503, 3)]
+    )
+    def test_api_errors_are_unavailable_and_do_not_leak_the_body(
+        self, gemini, status, requests
+    ):
         """Google echoes the offending key in some error bodies."""
         gemini["responses"] = [
             reply(
@@ -182,7 +217,7 @@ class TestGeminiClient:
         assert not isinstance(caught.value, InvalidSentimentOutput)
         assert str(status) in str(caught.value)
         assert "AIza" not in str(caught.value)
-        assert len(gemini["requests"]) == 1, "a retry would spend quota"
+        assert len(gemini["requests"]) == requests
 
     def test_missing_key_is_unavailable(self, gemini, monkeypatch):
         monkeypatch.setattr(settings, "gemini_api_key", "")
@@ -242,7 +277,7 @@ class TestAnalyzeEndpoint:
         assert asyncio.run(db["sentiments"].count_documents({})) == 0
 
     def test_failed_batch_is_503(self, gemini, db):
-        gemini["responses"] = [reply({"error": {"code": 500}}, 500)]
+        gemini["responses"] = [reply({"error": {"code": 429}}, 429)]
 
         response = TestClient(app).post("/sentiments/batch", json=[self.BODY] * 3)
 

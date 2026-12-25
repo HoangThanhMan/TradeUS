@@ -232,7 +232,15 @@ class TestLocalModelConfig:
         info = LocalSentimentModel(artifacts_dir=str(tmp_path)).describe()
 
         assert info["loaded"] is False
-        assert info["variant"] == "student"
+        assert info["variant"] == "base"
+
+    def test_the_variant_that_measured_better_is_the_default(self, monkeypatch):
+        """eval/report.md: the fine-tuned student loses to its own base model."""
+        from app.config import Settings
+
+        monkeypatch.delenv("LOCAL_MODEL_VARIANT", raising=False)
+
+        assert Settings(_env_file=None).local_model_variant == "base"
 
     def test_base_model_is_read_from_training_run(self, tmp_path):
         """

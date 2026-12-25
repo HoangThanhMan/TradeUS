@@ -237,7 +237,7 @@
     "input_price_per_million": null
   },
   "caveats": [
-    "The 50 human labels are LLM-drafted pending review (`label_source: llm_draft`), so these are agreement rates against a draft reference, not verified ground truth.",
+    "The 50 labels are drafts by a language model, pending review (`label_source: llm_draft`), so these are agreement rates against a draft reference, not verified ground truth.",
     "50 articles is a small eval set: a single flipped article moves bucket accuracy by 2 points, so differences under ~5 points are noise.",
     "The pipeline latency includes a failed Gemini round-trip before falling back, so it measures the current broken path, not a healthy API call.",
     "Student latency is measured on CPU with no ONNX export or quantisation — it is a floor, not an optimised number.",

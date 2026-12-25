@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # RabbitMQ configuration
     rabbitmq_url: str = "amqp://guest:guest@localhost:5672"
     enable_rabbitmq: bool = True  # Set to False to disable RabbitMQ
-    
+
     # Sentiment alert threshold
     sentiment_alert_threshold: float = 0.8  # Trigger alert when |sentiment| >= threshold
 
@@ -69,12 +69,10 @@ class Settings(BaseSettings):
     sentiment_backend: Literal["gemini", "local"] = "gemini"
 
     # Local backend configuration (only read when sentiment_backend == "local")
-    # "student" -> the LoRA adapter from training/train_distill.py
-    # "base"    -> the public checkpoint with no adapter. Measured at 66.0%
-    #              bucket accuracy vs the student's 58.0% on the hand-labelled
-    #              set (see services/sentiment-service/training/report.md), so
-    #              this is currently the better local option.
-    local_model_variant: Literal["student", "base"] = "student"
+    # "base"    -> the public checkpoint, the better one in eval/report.md
+    # "student" -> the LoRA adapter from training/train_distill.py, kept as a
+    #              failed experiment: it learned from keyword labels
+    local_model_variant: Literal["base", "student"] = "base"
     local_model_dir: str = "training/artifacts"
     local_model_base: str = (
         "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"

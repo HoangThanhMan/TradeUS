@@ -329,29 +329,35 @@ Ports are the ones published by `docker-compose.dev.yml`.
 
 Two interchangeable backends sit behind one API, selected with `SENTIMENT_BACKEND`:
 
-- **`gemini`** *(default)* — Gemini classifies each article into one of six emotions (Optimism, Greed, Excitement, Fear, Anger, Pessimism), assigns a continuous score in `[-1, +1]`, and for high-volatility news identifies the affected trading pairs. When Gemini fails, the article stays unscored and is retried later; no substitute score is stored. Every stored document records which backend produced it.
-- **`local`** — a RoBERTa encoder on CPU: no API key, no marginal cost, ~5x faster. Set `LOCAL_MODEL_VARIANT` to pick between two variants.
+- **`gemini`** *(default)* — Gemini 3.1 Flash-Lite classifies each article into one of six emotions (Optimism, Greed, Excitement, Fear, Anger, Pessimism), gives a score in `[-1, +1]`, and names the affected trading pairs of high-volatility news. When Gemini fails, the article stays unscored and is retried later; no substitute score is stored. Every stored document records which backend produced it.
+- **`local`** — a RoBERTa encoder on CPU, without an API key or a cost per article. `LOCAL_MODEL_VARIANT` picks the public checkpoint (`base`) or the fine-tune described below (`student`).
+
+#### Which one to use
+
+Every system scored the same 150 articles through the code that scores live news. **The labels are drafts written by a language model and no person has checked them yet**, so the table shows agreement with those drafts, not accuracy.
+
+| System | Agreement (95% interval) | Neutral articles recognised | Latency p50 | Tokens in / out |
+|---|---|---|---|---|
+| **Gemini 3.1 Flash-Lite, short prompt** *(default)* | **71.3%** (64–78%) | 33% | 1,255 ms | 382 / 82 |
+| Gemini 3.1 Flash-Lite, first prompt | 69.3% (62–76%) | 24% | 2,013 ms | 1,172 / 275 |
+| Gemini 3.5 Flash-Lite, short prompt | 67.3% (59–74%) | 31% | 1,275 ms | 382 / 81 |
+| Local checkpoint, `base` | 59.3% (51–67%) | 44% | 22 ms | – |
+| Local fine-tune, `student` | 54.0% (46–62%) | 18% | 26 ms | – |
+| Keyword rules (removed from the service) | 46.0% (38–54%) | 49% | 0 ms | – |
+
+*(Always answering "neutral" would reach 36.7%.)*
+
+- The short prompt agrees as often as the first one and needs a third of its tokens.
+- The newer Gemini model is not better at this task, so the older one stays.
+- Every system struggles with neutral articles. Gemini calls about half of them bullish.
+
+Full comparison: [`eval/report.md`](services/sentiment-service/eval/report.md).
 
 #### The RoBERTa fine-tune
 
-`training/train_distill.py` distils the labels stored by the live pipeline into a small encoder — LoRA (rank 16, alpha 32, targeting `query`/`value`) over `mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis`, with two heads trained jointly: MSE on the sentiment score and CrossEntropy on the emotion class.
+`training/train_distill.py` trains LoRA adapters (rank 16) and two heads, one for the score and one for the emotion, on top of `mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis`.
 
-**The result is negative, and the untrained checkpoint is the variant worth using.** All three systems below scored the same 50 hand-labelled articles. The Gemini key was suspended at the time, so there is no Gemini number yet:
-
-| | `local` / `base`<br>(no training) | `local` / `student`<br>(LoRA fine-tune) | Keyword fallback<br>(now removed) |
-|---|---|---|---|
-| Sentiment-bucket accuracy | **66.0%** | 58.0% | 56.0% |
-| Emotion accuracy | n/a *(3-class)* | 28.0% | 24.0% |
-| Mean latency / article | ~41 ms | 41 ms | 229 ms |
-| Marginal cost / 1k articles | $0 | $0 | $0 |
-
-*(Majority-class floor: 36.0%. None of the 50 evaluation articles appear in the 140 training or 36 validation rows.)*
-
-The LoRA pass **cost 8 points** against the checkpoint it started from — training on the current labels actively degraded a working model, which is why `student` is not the default and neither local variant is wired into production.
-
-**The cause is the labels, not the method.** The Gemini API key was suspended before the training set was exported, so the 176 rows carry labels from the keyword fallback rather than from Gemini — the student learned to imitate a regex. Restoring the key and re-running `export_training_data` → `train_distill` → `evaluate_distill` is what turns this into a real distillation result; the bar it then has to clear is the 66.0% above.
-
-Full write-up: [`training/report.md`](services/sentiment-service/training/report.md).
+**The fine-tune does not beat the checkpoint it started from**, so `base` is the default. The Gemini key was suspended when the training set was exported, and its 176 rows carry labels from the keyword rules: the student learned to imitate a rule that is worse than the model it was trained from. Training it again on Gemini labels is open. First write-up, on 50 articles: [`training/report.md`](services/sentiment-service/training/report.md).
 
 ### 📉 Price Prediction (LSTM)
 - Input features: OHLCV + technical indicators (RSI, MACD, Bollinger Bands) + sentiment score

@@ -29,7 +29,7 @@ jobs:
             lint: app eval scripts tests
             tests: tests
           - service: sentiment-service
-            lint: app/ml app/services/gemini_client.py app/services/pending_analysis.py eval scripts training tests/test_gemini_backend.py tests/test_local_backend.py
+            lint: app/config.py app/ml app/services/gemini_client.py app/services/pending_analysis.py eval scripts training tests/test_gemini_backend.py tests/test_local_backend.py tests/test_sentiment_eval.py
             tests: tests
           - service: prediction-service
             lint: app/ml/candle_buffer.py app/ml/evaluate.py app/ml/indicators.py app/routes/market_routes.py app/services/candle_backfill.py tests/fixtures tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py tests/test_market_routes.py tests/test_prediction_flow.py

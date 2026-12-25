@@ -15,7 +15,7 @@ frozen. That is what keeps this a few-minutes-on-CPU job and what backs the
 number rather than an estimate.
 
 The training data comes from ``eval/export_training_data.py``, which holds out
-the workstream-2 eval set so the student-vs-human comparison stays honest.
+the workstream-2 eval set so the student-vs-labels comparison stays honest.
 
 Usage:
     cd services/sentiment-service
@@ -671,7 +671,7 @@ def render_report(metadata: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "These are student-vs-teacher numbers on held-out rows. The number that "
-        "actually matters — student vs. human on the workstream-2 labelled set — "
+        "actually matters — student vs. labels on the workstream-2 labelled set — "
         "is Sprint 2's job (`training/evaluate_distill.py`)."
     )
     lines.append("")
