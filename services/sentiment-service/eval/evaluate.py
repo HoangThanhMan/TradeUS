@@ -1,24 +1,15 @@
 """
-Ground-truth evaluation for the sentiment pipeline.
+Compare sentiment backends on the same labelled articles.
 
-Runs the real ``SentimentService._analyze_sentiment()`` path over the
-hand-labelled set in ``labeled_set.jsonl``, buckets the continuous score the
-same way a human labeller did, and reports how often the two agree.
+    python -m eval.evaluate run gemini-3.1-flash-lite    # repeat per system
+    python -m eval.evaluate report
 
-What it measures:
-  - Sentiment-bucket accuracy (bullish / neutral / bearish) + confusion matrix.
-  - Emotion-label accuracy + confusion matrix.
-  - Per-bucket precision/recall, so a model that just guesses "neutral" is
-    visibly bad rather than hidden behind a decent headline number.
-  - Mean latency per article, for the cost/latency comparison in workstream 3.
-  - The worst disagreements, written out in full for failure analysis.
+``run`` sends every article through ``SentimentService._analyze_sentiment()``,
+the code that scores live news, and saves the raw predictions to
+``eval/predictions/<system>.jsonl``. Running it again continues after an outage
+or a used-up quota. ``report`` only reads those files.
 
-It also records *which backend actually answered*, so a report can never credit
-Gemini for scores that came from the local model or from USE_MOCK_LLM.
-
-Usage:
-    cd services/sentiment-service
-    python -m eval.evaluate
+Labels that no person has checked need ``--allow-draft``, and the report says so.
 """
 
 from __future__ import annotations
@@ -26,34 +17,78 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import logging
-import os
+import math
 import random
-import re
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from statistics import mean
 from typing import Any
 
-logger = logging.getLogger(__name__)
-
-EVAL_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_LABELED_SET = os.path.join(EVAL_DIR, "labeled_set.jsonl")
-DEFAULT_REPORT_MD = os.path.join(EVAL_DIR, "report.md")
-DEFAULT_REPORT_JSON = os.path.join(EVAL_DIR, "report.json")
+HERE = Path(__file__).parent
+LABELS_PATH = HERE / "labeled_set.jsonl"
+PREDICTIONS_DIR = HERE / "predictions"
+LONG_PROMPT_PATH = HERE / "long_prompt.txt"
+REPORT_PATH = HERE / "report.md"
 
 BUCKETS = ["bullish", "neutral", "bearish"]
-EMOTIONS = ["Optimism", "Greed", "Excitement", "Fear", "Anger", "Pessimism"]
 
-# Same thresholds the labelling instructions used.
+# Same thresholds the labelling instructions use.
 BULLISH_THRESHOLD = 0.2
 BEARISH_THRESHOLD = -0.2
 
-BUCKET_RANK = {"bearish": -1, "neutral": 0, "bullish": 1}
+# System name -> (settings to change, backend the service must report)
+SYSTEMS: dict[str, tuple[dict[str, Any], str]] = {
+    "keywords": ({"use_mock_llm": True}, "mock"),
+    "local-base": (
+        {"sentiment_backend": "local", "local_model_variant": "base"},
+        "local:base",
+    ),
+    "local-student": (
+        {"sentiment_backend": "local", "local_model_variant": "student"},
+        "local:student",
+    ),
+    "gemini-3.1-flash-lite": ({"gemini_model": "gemini-3.1-flash-lite"}, "gemini"),
+    "gemini-3.5-flash-lite": ({"gemini_model": "gemini-3.5-flash-lite"}, "gemini"),
+    "gemini-3.1-flash-lite-long-prompt": (
+        {"gemini_model": "gemini-3.1-flash-lite"},
+        "gemini",
+    ),
+}
+LONG_PROMPT_SYSTEMS = {"gemini-3.1-flash-lite-long-prompt"}
+
+
+# ---------------------------------------------------------------------------
+# Labels
+# ---------------------------------------------------------------------------
+
+
+def load_labels(path: Path, allow_draft: bool) -> list[dict[str, Any]]:
+    """Labelled articles; stops when a label was not checked by a person."""
+    rows = [row for row in read_jsonl(path) if row.get("label_sentiment_bucket")]
+    if not rows:
+        raise SystemExit(f"{path} has no labelled rows. See eval/LABELING.md.")
+    drafts = sum(row["label_source"] != "human" for row in rows)
+    if drafts and not allow_draft:
+        raise SystemExit(
+            f"{drafts} of {len(rows)} labels are drafts no person has checked. "
+            "Check them (eval/LABELING.md), or pass --allow-draft."
+        )
+    return rows
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Rows of a JSON Lines file; empty when it does not exist."""
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def bucket_score(score: float) -> str:
-    """Bucket a continuous -1..+1 sentiment score into the label taxonomy."""
+    """Bucket a -1..1 score the way the articles were labelled."""
     if score > BULLISH_THRESHOLD:
         return "bullish"
     if score < BEARISH_THRESHOLD:
@@ -61,542 +96,278 @@ def bucket_score(score: float) -> str:
     return "neutral"
 
 
-def load_labeled_set(path: str) -> list[dict[str, Any]]:
-    """Load the labelled worksheet, keeping only rows that actually have a label."""
-    if not os.path.exists(path):
-        raise SystemExit(
-            f"No labelled set at {path}. Run `python -m eval.build_labeled_set` first."
-        )
-
-    rows: list[dict[str, Any]] = []
-    skipped = 0
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            if not row.get("label_sentiment_bucket"):
-                skipped += 1
-                continue
-            rows.append(row)
-
-    if skipped:
-        logger.warning("Skipped %d unlabelled rows in %s", skipped, path)
-    if not rows:
-        raise SystemExit(f"{path} has no labelled rows yet.")
-
-    logger.info("Loaded %d labelled articles", len(rows))
-    return rows
+# ---------------------------------------------------------------------------
+# Running one system
+# ---------------------------------------------------------------------------
 
 
-def redact_keys(text: str) -> str:
-    """
-    Strip anything that looks like a Google API key out of error text.
+@contextmanager
+def configured(system: str) -> Iterator[dict[str, int]]:
+    """Point the live service at one system; yields the tokens of the last call."""
+    from app.config import settings
+    from app.services import sentiment_service
 
-    Google echoes the offending key back in its 403 body, and this report is
-    committed to the repo -- so the key must not travel with it.
-    """
-    return re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "AIza***REDACTED***", text)
+    overrides, _ = SYSTEMS[system]
+    # Paced in run_system instead, or the wait would be measured as latency.
+    overrides = {"gemini_min_interval_seconds": 0.0, **overrides}
+    saved = {name: getattr(settings, name) for name in overrides}
+    prompt = sentiment_service.SENTIMENT_ANALYSIS_PROMPT
+    analyze = sentiment_service.analyze_with_gemini
+    tokens: dict[str, int] = {}
 
-
-def probe_gemini(api_key: str, model: str) -> dict[str, Any]:
-    """
-    Check whether the configured Gemini key can actually serve requests.
-
-    Done before the run so the report can state plainly which backend produced
-    the numbers, instead of inferring it from a silent fallback.
-    """
-    if not api_key:
-        return {"reachable": False, "reason": "no api key configured"}
+    async def counted(text: str) -> Any:
+        output, used = await analyze(text)
+        tokens.update(used)
+        return output, used
 
     try:
-        import requests
-
-        response = requests.get(
-            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
-            timeout=20,
-        )
-    except Exception as exc:  # noqa: BLE001 - report any failure, do not crash the run
-        return {
-            "reachable": False,
-            "reason": redact_keys(f"{type(exc).__name__}: {exc}"),
-        }
-
-    if response.status_code != 200:
-        detail = ""
-        try:
-            detail = response.json().get("error", {}).get("message", "")
-        except Exception:  # noqa: BLE001
-            detail = response.text[:200]
-        return {
-            "reachable": False,
-            "status_code": response.status_code,
-            "reason": redact_keys(detail),
-        }
-
-    names = [
-        m["name"]
-        for m in response.json().get("models", [])
-        if "generateContent" in m.get("supportedGenerationMethods", [])
-    ]
-    return {
-        "reachable": True,
-        "status_code": 200,
-        "n_models": len(names),
-        "configured_model_available": any(model in name for name in names),
-    }
+        for name, value in overrides.items():
+            setattr(settings, name, value)
+        if system in LONG_PROMPT_SYSTEMS:
+            sentiment_service.SENTIMENT_ANALYSIS_PROMPT = LONG_PROMPT_PATH.read_text(
+                encoding="utf-8"
+            )
+        sentiment_service.analyze_with_gemini = counted
+        yield tokens
+    finally:
+        for name, value in saved.items():
+            setattr(settings, name, value)
+        sentiment_service.SENTIMENT_ANALYSIS_PROMPT = prompt
+        sentiment_service.analyze_with_gemini = analyze
 
 
-async def run_pipeline(
-    rows: list[dict[str, Any]], seed: int = 20260218
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """
-    Score every labelled article through the live sentiment pipeline.
-
-    Stops with SentimentUnavailable when the backend fails: a partial run is not
-    a measurement.
-    """
+async def run_system(system: str, rows: list[dict[str, Any]], path: Path) -> bool:
+    """Score the articles that have no prediction yet; False when it had to stop."""
     from app.config import settings
     from app.models.schemas import NewsInput
+    from app.services.gemini_client import InvalidSentimentOutput, SentimentUnavailable
     from app.services.sentiment_service import SentimentService
 
-    # USE_MOCK_LLM draws from `random`; seed it so such a run is reproducible.
-    random.seed(seed)
-
-    service = SentimentService.__new__(SentimentService)
-    service.repository = None  # never touched: we only call _analyze_sentiment
-
-    # Pace here instead of inside the call, or the wait would count as latency.
     interval = settings.gemini_min_interval_seconds
-    settings.gemini_min_interval_seconds = 0.0
+    expected_backend = SYSTEMS[system][1]
+    service = SentimentService.__new__(SentimentService)  # no database needed
+    done = {row["link"] for row in read_jsonl(path)}
+    random.seed(20260218)  # the keyword scores contain random noise
 
-    predictions: list[dict[str, Any]] = []
-    for index, row in enumerate(rows, start=1):
-        published = row.get("published_at")
-        try:
-            published_dt = datetime.fromisoformat(str(published))
-        except ValueError:
-            published_dt = datetime.now(timezone.utc)
-
-        news_input = NewsInput(
-            title=row["title"][:500],
-            content=row["content"],
-            link=row["link"],
-            published_date=published_dt,
-            symbol_hint=row.get("symbol_hint"),
-        )
-
-        started = time.perf_counter()
-        result = await service._analyze_sentiment(news_input)
-        elapsed = time.perf_counter() - started
-        if result.backend == "gemini" and index < len(rows):
-            await asyncio.sleep(max(0.0, interval - elapsed))
-
-        predictions.append(
-            {
-                "link": row["link"],
-                "title": row["title"],
-                "content": row["content"],
-                "symbol_hint": row.get("symbol_hint"),
-                "label_bucket": row["label_sentiment_bucket"],
-                "label_emotion": row.get("label_emotion"),
-                "label_note": row.get("label_note"),
-                "pred_symbol": result.symbol,
-                "pred_score": float(result.sentiment),
-                "pred_bucket": bucket_score(float(result.sentiment)),
-                "pred_emotion": result.emotion.value,
-                "pred_reason": result.reason,
-                "latency_seconds": elapsed,
-                "backend": result.backend,
-            }
-        )
-
-        if index % 10 == 0:
-            logger.info("Scored %d/%d articles", index, len(rows))
-
-    backend_counts = Counter(p["backend"] for p in predictions)
-    run_meta = {
-        "configured_model": settings.gemini_model,
-        "use_mock_llm_setting": settings.use_mock_llm,
-        "n_gemini": backend_counts.get("gemini", 0),
-        "n_mock_fallback": backend_counts.get("mock", 0),
-        "effective_backend": (
-            next(iter(backend_counts)) if len(backend_counts) == 1 else "mixed"
-        ),
-        "seed": seed,
-    }
-    return predictions, run_meta
-
-
-def confusion_matrix(
-    predictions: list[dict[str, Any]], label_key: str, pred_key: str, classes: list[str]
-) -> dict[str, dict[str, int]]:
-    """Build a {true_class: {pred_class: count}} matrix over the given classes."""
-    matrix: dict[str, dict[str, int]] = {
-        true: dict.fromkeys(classes, 0) for true in classes
-    }
-    for row in predictions:
-        true = row.get(label_key)
-        pred = row.get(pred_key)
-        if true in matrix and pred in matrix[true]:
-            matrix[true][pred] += 1
-    return matrix
-
-
-def per_class_scores(
-    matrix: dict[str, dict[str, int]], classes: list[str]
-) -> dict[str, dict[str, float]]:
-    """Precision, recall and F1 per class, computed from the confusion matrix."""
-    scores: dict[str, dict[str, float]] = {}
-    for cls in classes:
-        tp = matrix[cls][cls]
-        predicted = sum(matrix[other][cls] for other in classes)
-        actual = sum(matrix[cls].values())
-
-        precision = tp / predicted if predicted else 0.0
-        recall = tp / actual if actual else 0.0
-        f1 = (
-            2 * precision * recall / (precision + recall)
-            if (precision + recall)
-            else 0.0
-        )
-        scores[cls] = {
-            "precision": precision,
-            "recall": recall,
-            "f1": f1,
-            "support": actual,
-        }
-    return scores
-
-
-def accuracy(predictions: list[dict[str, Any]], label_key: str, pred_key: str) -> float:
-    """Share of rows where prediction equals label."""
-    if not predictions:
-        return 0.0
-    hits = sum(1 for row in predictions if row.get(label_key) == row.get(pred_key))
-    return hits / len(predictions)
-
-
-def worst_disagreements(
-    predictions: list[dict[str, Any]], top_n: int = 5
-) -> list[dict[str, Any]]:
-    """
-    Pick the most instructive failures.
-
-    Ranked by how far apart the buckets are (bearish->bullish is worse than
-    neutral->bullish), then by how confident the model was while being wrong.
-    """
-    scored = []
-    for row in predictions:
-        distance = abs(
-            BUCKET_RANK.get(row["label_bucket"], 0) - BUCKET_RANK.get(row["pred_bucket"], 0)
-        )
-        if distance == 0:
-            continue
-        scored.append((distance, abs(row["pred_score"]), row))
-
-    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return [row for _, _, row in scored[:top_n]]
-
-
-def build_report(
-    predictions: list[dict[str, Any]],
-    run_meta: dict[str, Any],
-    gemini_probe: dict[str, Any],
-    labeled_set_path: str,
-) -> dict[str, Any]:
-    """Assemble every number the report needs into one serialisable dict."""
-    bucket_matrix = confusion_matrix(
-        predictions, "label_bucket", "pred_bucket", BUCKETS
-    )
-    emotion_matrix = confusion_matrix(
-        predictions, "label_emotion", "pred_emotion", EMOTIONS
-    )
-
-    latencies = sorted(row["latency_seconds"] for row in predictions)
-    mid = len(latencies) // 2
-
-    label_sources = Counter(
-        row.get("label_source", "unknown") for row in predictions
-    )
-
-    return {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "labeled_set": os.path.basename(labeled_set_path),
-        "n_articles": len(predictions),
-        "run": run_meta,
-        "gemini_probe": gemini_probe,
-        "label_sources": dict(label_sources),
-        "bucket_accuracy": accuracy(predictions, "label_bucket", "pred_bucket"),
-        "emotion_accuracy": accuracy(predictions, "label_emotion", "pred_emotion"),
-        "bucket_confusion_matrix": bucket_matrix,
-        "emotion_confusion_matrix": emotion_matrix,
-        "bucket_scores": per_class_scores(bucket_matrix, BUCKETS),
-        "label_distribution": dict(
-            Counter(row["label_bucket"] for row in predictions)
-        ),
-        "prediction_distribution": dict(
-            Counter(row["pred_bucket"] for row in predictions)
-        ),
-        "majority_class_baseline": (
-            max(Counter(row["label_bucket"] for row in predictions).values())
-            / len(predictions)
-        ),
-        "latency_seconds": {
-            "mean": sum(latencies) / len(latencies),
-            "median": latencies[mid],
-            "p95": latencies[min(int(len(latencies) * 0.95), len(latencies) - 1)],
-        },
-        "worst_disagreements": worst_disagreements(predictions),
-        "predictions": predictions,
-    }
-
-
-def _pct(value: float) -> str:
-    """Format a 0-1 ratio as a percentage."""
-    return f"{value * 100:.1f}%"
-
-
-def render_markdown(report: dict[str, Any]) -> str:
-    """Render the report dict as report.md."""
-    run = report["run"]
-    probe = report["gemini_probe"]
-
-    lines: list[str] = []
-    lines.append("# Sentiment Pipeline — Ground-Truth Evaluation")
-    lines.append("")
-    lines.append(
-        f"> Generated by `python -m eval.evaluate` on {report['generated_at']} "
-        f"over {report['n_articles']} labelled articles."
-    )
-    lines.append("")
-
-    # --- Backend banner: the single most important caveat on these numbers ---
-    lines.append("## Which backend produced these numbers")
-    lines.append("")
-    if run["effective_backend"] == "gemini":
-        lines.append(
-            f"All {run['n_gemini']} articles were scored by the real Gemini API "
-            f"(`{run['configured_model']}`). The accuracy below is Gemini's."
-        )
-    elif run["effective_backend"] == "mock":
-        lines.append(
-            f"**None of these numbers are Gemini's.** All {run['n_mock_fallback']} "
-            "articles were scored by keywords, because `USE_MOCK_LLM` is on."
-        )
-        lines.append("")
-        lines.append(
-            f"- Configured model: `{run['configured_model']}`, "
-            f"`USE_MOCK_LLM={run['use_mock_llm_setting']}`"
-        )
-        if not probe.get("reachable"):
-            lines.append(
-                f"- Gemini preflight failed: **{probe.get('reason', 'unknown')}**"
-                + (
-                    f" (HTTP {probe['status_code']})"
-                    if probe.get("status_code")
-                    else ""
-                )
+    with configured(system) as tokens:
+        for row in rows:
+            if row["link"] in done:
+                continue
+            news = NewsInput(
+                title=row["title"][:500],
+                content=row["content"],
+                link=row["link"],
+                published_date=datetime.fromisoformat(row["published_at"]),
+                symbol_hint=row.get("symbol_hint"),
             )
-    else:
+            tokens.clear()
+            started = time.perf_counter()
+            try:
+                result = await service._analyze_sentiment(news)
+            except InvalidSentimentOutput as exc:
+                print(f"No usable answer for {row['title'][:60]!r}: {exc}")
+                continue
+            except SentimentUnavailable as exc:
+                print(f"Stopped: {exc}. Run the same command again to continue.")
+                return False
+            elapsed = time.perf_counter() - started
+
+            if result.backend != expected_backend:
+                raise SystemExit(f"Expected {expected_backend}, got {result.backend}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as file:
+                record = {
+                    "link": row["link"],
+                    "score": float(result.sentiment),
+                    "emotion": result.emotion.value,
+                    "symbol": result.symbol,
+                    "reason": result.reason,
+                    "backend": result.backend,
+                    "latency_ms": round(elapsed * 1000, 1),
+                    **tokens,
+                }
+                file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            if result.backend == "gemini":
+                await asyncio.sleep(max(0.0, interval - elapsed))
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Metrics
+# ---------------------------------------------------------------------------
+
+
+def summarise(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Quality, speed and size of one system on the articles it scored."""
+    pairs = _pairs(rows, predictions)
+    confusion = {actual: dict.fromkeys(BUCKETS, 0) for actual in BUCKETS}
+    for label, prediction in pairs:
+        confusion[label][bucket_score(prediction["score"])] += 1
+
+    hits = sum(confusion[bucket][bucket] for bucket in BUCKETS)
+    latencies = [prediction["latency_ms"] for _, prediction in pairs]
+    tokens = [p for _, p in pairs if "input_tokens" in p]
+    return {
+        "n": len(pairs),
+        "hits": hits,
+        "accuracy": hits / len(pairs),
+        "interval": wilson(hits, len(pairs)),
+        "macro_f1": mean(_f1(confusion, bucket) for bucket in BUCKETS),
+        "neutral_recall": confusion["neutral"]["neutral"]
+        / max(1, sum(confusion["neutral"].values())),
+        "confusion": confusion,
+        "latency_p50_ms": percentile(latencies, 50),
+        "latency_p95_ms": percentile(latencies, 95),
+        "input_tokens": mean(p["input_tokens"] for p in tokens) if tokens else None,
+        "output_tokens": mean(p["output_tokens"] for p in tokens) if tokens else None,
+    }
+
+
+def paired(
+    rows: list[dict[str, Any]], first: list[dict[str, Any]], second: list[dict[str, Any]]
+) -> dict[str, int]:
+    """Who was right on the articles both systems scored."""
+    counts = {"both": 0, "only_first": 0, "only_second": 0, "neither": 0}
+    names = {(True, True): "both", (True, False): "only_first", (False, True): "only_second"}
+    by_link = {p["link"]: p for p in second}
+    for label, prediction in _pairs(rows, first):
+        other = by_link.get(prediction["link"])
+        if other:
+            right = tuple(bucket_score(p["score"]) == label for p in (prediction, other))
+            counts[names.get(right, "neither")] += 1
+    return counts
+
+
+def _pairs(
+    rows: list[dict[str, Any]], predictions: list[dict[str, Any]]
+) -> list[tuple[str, dict[str, Any]]]:
+    by_link = {p["link"]: p for p in predictions}
+    return [
+        (row["label_sentiment_bucket"], by_link[row["link"]])
+        for row in rows
+        if row["link"] in by_link
+    ]
+
+
+def _f1(confusion: dict[str, dict[str, int]], bucket: str) -> float:
+    right = confusion[bucket][bucket]
+    predicted = sum(row[bucket] for row in confusion.values())
+    actual = sum(confusion[bucket].values())
+    return 2 * right / (predicted + actual) if right else 0.0
+
+
+def wilson(passed: int, total: int, z: float = 1.96) -> tuple[float, float]:
+    """95% confidence interval of a rate."""
+    rate = passed / total
+    denominator = 1 + z**2 / total
+    centre = rate + z**2 / (2 * total)
+    margin = z * math.sqrt(rate * (1 - rate) / total + z**2 / (4 * total**2))
+    return (centre - margin) / denominator, (centre + margin) / denominator
+
+
+def percentile(values: list[float], percent: float) -> float:
+    """Nearest-rank percentile."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(len(ordered) * percent / 100) - 1)]
+
+
+# ---------------------------------------------------------------------------
+# Report
+# ---------------------------------------------------------------------------
+
+
+def read_runs() -> dict[str, list[dict[str, Any]]]:
+    """The saved predictions of every system that was run."""
+    runs = {name: read_jsonl(PREDICTIONS_DIR / f"{name}.jsonl") for name in SYSTEMS}
+    return {name: predictions for name, predictions in runs.items() if predictions}
+
+
+def render(rows: list[dict[str, Any]], runs: dict[str, list[dict[str, Any]]]) -> str:
+    """The Markdown comparison of every system that has predictions."""
+    summaries = {name: summarise(rows, predictions) for name, predictions in runs.items()}
+    human = sum(row["label_source"] == "human" for row in rows)
+    labels = Counter(row["label_sentiment_bucket"] for row in rows)
+    largest = max(labels.values())
+    measure = "Accuracy" if human == len(rows) else "Agreement with the labels"
+
+    lines = [
+        "# Sentiment backends compared",
+        "",
+        f"{len(rows)} crypto news articles, each scored by every system through the code that "
+        "scores live news. A score above 0.2 counts as bullish and below -0.2 as bearish.",
+        "",
+        f"**{human} of {len(rows)} labels were checked by a person.** The rest are drafts "
+        "written by a language model, so for those rows the table shows agreement between "
+        "models, not accuracy. See `LABELING.md`.",
+        "",
+        f"| System | Articles | {measure} (95% interval) | Macro-F1 | Neutral recall "
+        "| Latency p50 / p95 | Tokens in / out |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name, s in summaries.items():
+        low, high = s["interval"]
+        tokens = f"{s['input_tokens']:.0f} / {s['output_tokens']:.0f}" if s["input_tokens"] else "–"
         lines.append(
-            f"Backend: `{run['effective_backend']}`; {run['n_gemini']} of "
-            f"{report['n_articles']} articles were scored by Gemini."
+            f"| {name} | {s['n']} | {s['accuracy']:.1%} ({low:.0%}–{high:.0%}) "
+            f"| {s['macro_f1']:.2f} | {s['neutral_recall']:.0%} "
+            f"| {s['latency_p50_ms']:.0f} / {s['latency_p95_ms']:.0f} ms | {tokens} |"
         )
-    lines.append("")
+    lines += [
+        "",
+        f"Always answering \"{labels.most_common(1)[0][0]}\" would score "
+        f"{largest / len(rows):.1%}. Latency was measured one article at a time and includes "
+        "repeated calls while Gemini was overloaded.",
+        "",
+        "## Who is right on the same articles",
+        "",
+        "| First | Second | Both | Only first | Only second | Neither |",
+        "|---|---|---|---|---|---|",
+    ]
+    for first, second in COMPARISONS:
+        if first in runs and second in runs:
+            counts = paired(rows, runs[first], runs[second])
+            lines.append(
+                f"| {first} | {second} | " + " | ".join(str(n) for n in counts.values()) + " |"
+            )
 
-    lines.append("## Headline numbers")
-    lines.append("")
-    lines.append("| Metric | Value |")
-    lines.append("|---|---|")
-    lines.append(f"| Sentiment-bucket accuracy | **{_pct(report['bucket_accuracy'])}** |")
-    lines.append(
-        f"| Majority-class baseline | {_pct(report['majority_class_baseline'])} |"
-    )
-    lines.append(f"| Emotion accuracy | **{_pct(report['emotion_accuracy'])}** |")
-    lines.append("| Random-guess baseline (3 buckets) | 33.3% |")
-    lines.append("| Random-guess baseline (6 emotions) | 16.7% |")
-    lines.append(
-        f"| Mean latency / article | {report['latency_seconds']['mean'] * 1000:.1f} ms |"
-    )
-    lines.append(
-        f"| Median latency / article | "
-        f"{report['latency_seconds']['median'] * 1000:.1f} ms |"
-    )
-    lines.append("")
-
-    lines.append("## Sentiment-bucket confusion matrix")
-    lines.append("")
-    lines.append("Rows are the human label, columns are what the pipeline said.")
-    lines.append("")
-    lines.append("| actual \\ predicted | " + " | ".join(BUCKETS) + " |")
-    lines.append("|---" * (len(BUCKETS) + 1) + "|")
-    for true in BUCKETS:
-        cells = " | ".join(str(report["bucket_confusion_matrix"][true][p]) for p in BUCKETS)
-        lines.append(f"| **{true}** | {cells} |")
-    lines.append("")
-
-    lines.append("### Per-bucket precision / recall")
-    lines.append("")
-    lines.append("| Bucket | Precision | Recall | F1 | Support |")
-    lines.append("|---|---|---|---|---|")
-    for bucket in BUCKETS:
-        s = report["bucket_scores"][bucket]
-        lines.append(
-            f"| {bucket} | {_pct(s['precision'])} | {_pct(s['recall'])} "
-            f"| {s['f1']:.2f} | {int(s['support'])} |"
-        )
-    lines.append("")
-
-    lines.append("## Emotion confusion matrix")
-    lines.append("")
-    lines.append("| actual \\ predicted | " + " | ".join(EMOTIONS) + " |")
-    lines.append("|---" * (len(EMOTIONS) + 1) + "|")
-    for true in EMOTIONS:
-        cells = " | ".join(
-            str(report["emotion_confusion_matrix"][true][p]) for p in EMOTIONS
-        )
-        lines.append(f"| **{true}** | {cells} |")
-    lines.append("")
-
-    lines.append("## Worst disagreements")
-    lines.append("")
-    if not report["worst_disagreements"]:
-        lines.append("No bucket disagreements — every article matched its label.")
-    for i, row in enumerate(report["worst_disagreements"], start=1):
-        lines.append(
-            f"### {i}. {row['label_bucket']} → predicted {row['pred_bucket']} "
-            f"(score {row['pred_score']:+.3f})"
-        )
-        lines.append("")
-        lines.append(f"**{row['title']}**")
-        lines.append("")
-        lines.append(f"> {row['content'][:400]}")
-        lines.append("")
-        if row.get("label_note"):
-            lines.append(f"- *Why it was labelled `{row['label_bucket']}`:* {row['label_note']}")
-        lines.append(
-            f"- *Pipeline said:* `{row['pred_bucket']}` / `{row['pred_emotion']}` "
-            f"via `{row['backend']}`"
-        )
-        lines.append("")
-
-    lines.append("## How to read this")
-    lines.append("")
-    lines.append(
-        "- The eval set is stratified by keyword prior and symbol, not sampled by "
-        "recency, so it deliberately includes ambiguous headlines. A number here "
-        "will be lower than one measured on cherry-picked obvious cases."
-    )
-    lines.append(
-        "- Bucket thresholds are `> +0.2` bullish, `< -0.2` bearish, neutral "
-        "otherwise — the same rule the labels were written against."
-    )
-    lines.append(
-        "- The majority-class baseline is the accuracy of always predicting the "
-        "most common label. Beating 33% is not impressive; beating the "
-        "majority-class row is the real floor."
-    )
-    sources = report["label_sources"]
-    if sources.get("llm_draft"):
-        lines.append(
-            f"- **{sources['llm_draft']} of {report['n_articles']} labels are "
-            "LLM-drafted, not human.** They were written by reading each headline "
-            "and are a reasonable starting point, but until a human reviews them "
-            "this is model-vs-model agreement, not ground truth. Flip "
-            "`label_source` to `human` in `labeled_set.jsonl` as you confirm each "
-            "row, then re-run."
-        )
-    lines.append(
-        "- Article bodies here are Yahoo Finance summaries (~150 characters), not "
-        "full text. Accuracy on full articles may differ."
-    )
-    lines.append("")
-
-    lines.append("## Reproducing")
-    lines.append("")
-    lines.append("```bash")
-    lines.append("cd services/sentiment-service")
-    lines.append("python -m eval.build_labeled_set --size 50   # sample the worksheet")
-    lines.append("# ... fill in labels ...")
-    lines.append("python -m eval.evaluate                      # score the pipeline")
-    lines.append("```")
-    lines.append("")
-
-    return "\n".join(lines)
+    lines += ["", "## Confusion matrices", "", "Rows are labels, columns are predictions."]
+    for name, s in summaries.items():
+        lines += ["", f"**{name}**", "", "| | " + " | ".join(BUCKETS) + " |", "|---|---|---|---|"]
+        lines += [
+            f"| {actual} | " + " | ".join(str(s["confusion"][actual][p]) for p in BUCKETS) + " |"
+            for actual in BUCKETS
+        ]
+    return "\n".join(lines) + "\n"
 
 
-def print_summary(report: dict[str, Any]) -> None:
-    """Print the headline result to stdout."""
-    run = report["run"]
-    print()
-    print(f"Articles evaluated : {report['n_articles']}")
-    print(
-        f"Backend            : {run['effective_backend']} "
-        f"(gemini={run['n_gemini']}, mock_fallback={run['n_mock_fallback']})"
-    )
-    print(
-        f"Bucket accuracy    : {_pct(report['bucket_accuracy'])} "
-        f"(majority-class baseline {_pct(report['majority_class_baseline'])})"
-    )
-    print(f"Emotion accuracy   : {_pct(report['emotion_accuracy'])}")
-    print(
-        f"Mean latency       : {report['latency_seconds']['mean'] * 1000:.1f} ms/article"
-    )
-    print()
-
-
-async def async_main(args: argparse.Namespace) -> None:
-    """Load, score, report."""
-    from app.config import settings
-
-    rows = load_labeled_set(args.labeled_set)
-
-    probe = probe_gemini(settings.gemini_api_key, settings.gemini_model)
-    if probe.get("reachable"):
-        logger.info("Gemini preflight OK (%d models available)", probe["n_models"])
-    else:
-        logger.warning("Gemini preflight FAILED: %s", probe.get("reason"))
-
-    predictions, run_meta = await run_pipeline(rows, seed=args.seed)
-
-    # Carry label provenance through so the report can flag draft labels.
-    by_link = {row["link"]: row for row in rows}
-    for pred in predictions:
-        pred["label_source"] = by_link[pred["link"]].get("label_source", "unknown")
-
-    report = build_report(predictions, run_meta, probe, args.labeled_set)
-
-    with open(args.report_json, "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2, ensure_ascii=False)
-    with open(args.report_md, "w", encoding="utf-8") as fh:
-        fh.write(render_markdown(report))
-
-    logger.info("Wrote %s and %s", args.report_json, args.report_md)
-    print_summary(report)
+COMPARISONS = [
+    ("gemini-3.1-flash-lite", "gemini-3.1-flash-lite-long-prompt"),
+    ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite"),
+    ("gemini-3.1-flash-lite", "local-base"),
+    ("local-base", "local-student"),
+    ("local-base", "keywords"),
+]
 
 
 def main() -> None:
     """CLI entry point."""
-    parser = argparse.ArgumentParser(
-        description="Evaluate the sentiment pipeline against hand-labelled articles."
-    )
-    parser.add_argument("--labeled-set", default=DEFAULT_LABELED_SET)
-    parser.add_argument("--report-md", default=DEFAULT_REPORT_MD)
-    parser.add_argument("--report-json", default=DEFAULT_REPORT_JSON)
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=20260218,
-        help="Seed for the keyword fallback's RNG, so mock-backed runs reproduce",
-    )
+    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    parser.add_argument("--allow-draft", action="store_true", help="accept unchecked labels")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run", help="score the articles").add_argument("system", choices=SYSTEMS)
+    commands.add_parser("report", help="write eval/report.md")
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
-    )
-    asyncio.run(async_main(args))
+    rows = load_labels(LABELS_PATH, args.allow_draft)
+    if args.command == "run":
+        path = PREDICTIONS_DIR / f"{args.system}.jsonl"
+        finished = asyncio.run(run_system(args.system, rows, path))
+        print(f"{args.system}: {len(read_jsonl(path))} of {len(rows)} articles scored")
+        raise SystemExit(0 if finished else 2)
+
+    text = render(rows, read_runs())
+    REPORT_PATH.write_text(text, encoding="utf-8")
+    print(text)
 
 
 if __name__ == "__main__":

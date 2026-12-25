@@ -4,19 +4,15 @@ Local sentiment model — the ``SENTIMENT_BACKEND=local`` inference path.
 Runs a small encoder on CPU instead of calling the Gemini API. Two variants are
 supported, selected by ``LOCAL_MODEL_VARIANT``:
 
-``student``
-    The LoRA-adapted dual-head model produced by ``training/train_distill.py``.
-    Returns a continuous −1..+1 score *and* one of the six platform emotions.
-
 ``base``
     The public financial-sentiment checkpoint with no adapter, read through its
     own 3-class head (negative/neutral/positive) and mapped onto a score. No
-    emotion head exists, so emotions are derived from the score.
+    emotion head exists, so emotions are derived from the score. The default,
+    because it beats the student in ``eval/report.md``.
 
-    This variant exists because `training/report.md` measured it at 66.0%
-    bucket accuracy against the hand-labelled set versus the student's 58.0%.
-    On the current training data the untrained base is the better local model,
-    so the service must be able to choose it.
+``student``
+    The LoRA-adapted dual-head model produced by ``training/train_distill.py``.
+    Returns a continuous −1..+1 score *and* one of the six platform emotions.
 
 This module owns the model architecture. ``training/train_distill.py`` imports
 ``DualHeadStudent`` from here rather than defining its own, so a saved adapter
@@ -149,7 +145,7 @@ class LocalSentimentModel:
     def __init__(
         self,
         artifacts_dir: str,
-        variant: str = "student",
+        variant: str = "base",
         base_model: str = DEFAULT_BASE_MODEL,
         max_length: int = 256,
         device: str | None = None,

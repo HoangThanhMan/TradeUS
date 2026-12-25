@@ -15,8 +15,8 @@ ambiguous headlines.
 The keyword prior is *only* used to spread the sample out. It never becomes a
 label -- every ``label_sentiment_bucket`` in the output starts empty.
 
-Re-running is safe: labels already present in an existing ``labeled_set.jsonl``
-are carried over, and only unlabelled slots are refilled.
+Rows already in ``labeled_set.jsonl`` are never changed; new articles are added
+below them.
 
 Usage:
     cd services/sentiment-service
@@ -155,38 +155,19 @@ def stratified_sample(
     return selected
 
 
-def load_existing_labels(path: str) -> dict[str, dict[str, Any]]:
-    """Read labels already assigned in a previous run, keyed by article link."""
-    if not os.path.exists(path):
-        return {}
+def add_articles(
+    articles: list[dict[str, Any]], size: int, path: str, seed: int = 20260218
+) -> int:
+    """Append up to ``size`` unlabelled articles the worksheet does not have yet."""
+    known: set[str] = set()
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            known = {json.loads(line)["link"] for line in fh if line.strip()}
 
-    labels: dict[str, dict[str, Any]] = {}
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            if row.get("label_sentiment_bucket"):
-                labels[row["link"]] = {
-                    "label_sentiment_bucket": row.get("label_sentiment_bucket"),
-                    "label_emotion": row.get("label_emotion"),
-                    "label_source": row.get("label_source"),
-                    "label_note": row.get("label_note"),
-                }
-
-    logger.info("Carried over %d existing labels from %s", len(labels), path)
-    return labels
-
-
-def write_worksheet(
-    articles: list[dict[str, Any]],
-    output_path: str,
-    existing: dict[str, dict[str, Any]],
-) -> None:
-    """Write the sampled articles as one JSON object per line."""
-    with open(output_path, "w", encoding="utf-8") as fh:
-        for article in articles:
+    new = [article for article in articles if article["link"] not in known]
+    sampled = stratified_sample(new, size, seed=seed)
+    with open(path, "a", encoding="utf-8") as fh:
+        for article in sampled:
             row = {
                 "id": article["id"],
                 "title": article["title"],
@@ -201,17 +182,8 @@ def write_worksheet(
                 "label_source": None,
                 "label_note": None,
             }
-            row.update(existing.get(article["link"], {}))
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-    labelled = sum(1 for a in articles if a["link"] in existing)
-    logger.info(
-        "Wrote %d articles to %s (%d already labelled, %d to go)",
-        len(articles),
-        output_path,
-        labelled,
-        len(articles) - labelled,
-    )
+    return len(sampled)
 
 
 def main() -> None:
@@ -219,7 +191,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Sample articles from collected_news into a labelling worksheet."
     )
-    parser.add_argument("--size", type=int, default=50, help="Number of articles")
+    parser.add_argument("--size", type=int, default=50, help="Articles to add")
     parser.add_argument(
         "--databases",
         nargs="+",
@@ -245,21 +217,18 @@ def main() -> None:
     if not articles:
         raise SystemExit("No articles found — is MongoDB running and populated?")
 
-    sampled = stratified_sample(articles, args.size, seed=args.seed)
-    existing = load_existing_labels(args.output)
-    write_worksheet(sampled, args.output, existing)
+    added = add_articles(articles, args.size, args.output, seed=args.seed)
 
     print()
-    print(f"Worksheet ready: {args.output}")
-    print(f"  {len(sampled)} articles sampled from {len(articles)} available")
+    print(f"Added {added} of {len(articles)} stored articles to {args.output}")
     print()
-    print("Fill in for each line:")
+    print("Fill in for each new line (see eval/LABELING.md):")
     print('  "label_sentiment_bucket": "bullish" | "neutral" | "bearish"')
     print('  "label_emotion": one of Optimism, Greed, Excitement, Fear, Anger, '
           "Pessimism")
     print('  "label_source": "human"')
     print()
-    print("Then run: python -m eval.evaluate")
+    print("Then run: python -m eval.evaluate run <system>")
     print()
 
 

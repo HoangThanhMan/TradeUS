@@ -9,6 +9,7 @@ import asyncio
 import logging
 import time
 
+import httpx
 from google import genai
 from google.genai import errors, types
 from pydantic import ValidationError
@@ -17,6 +18,8 @@ from app.config import settings
 from app.models.schemas import SentimentLLMOutput
 
 logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
 
 _sleep = asyncio.sleep  # replaced in tests
 
@@ -56,6 +59,36 @@ async def _wait_for_slot() -> None:
     await _sleep(start - now)
 
 
+async def _generate(prompt: str) -> types.GenerateContentResponse:
+    """Call Gemini, asking again when the model is overloaded or too slow."""
+    client = _get_client()
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        await _wait_for_slot()
+        try:
+            return await client.aio.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    response_mime_type="application/json",
+                    response_schema=SentimentLLMOutput,
+                ),
+            )
+        except (errors.ServerError, httpx.TimeoutException) as exc:
+            failure = _unavailable(exc)
+            logger.info("Attempt %d of %d: %s", attempt, MAX_ATTEMPTS, failure)
+        except Exception as exc:
+            raise _unavailable(exc) from None
+    raise failure
+
+
+def _unavailable(exc: Exception) -> SentimentUnavailable:
+    """Name the failure, but not its text: Google repeats the API key in some."""
+    if isinstance(exc, errors.APIError):
+        return SentimentUnavailable(f"Gemini returned HTTP {exc.code}")
+    return SentimentUnavailable(f"Gemini request failed: {type(exc).__name__}")
+
+
 async def analyze_with_gemini(
     prompt: str,
 ) -> tuple[SentimentLLMOutput, dict[str, int]]:
@@ -65,26 +98,7 @@ async def analyze_with_gemini(
     Raises InvalidSentimentOutput when this article got no usable answer, and
     SentimentUnavailable when Gemini cannot be used at all.
     """
-    client = _get_client()
-    await _wait_for_slot()
-
-    try:
-        response = await client.aio.models.generate_content(
-            model=settings.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0,
-                response_mime_type="application/json",
-                response_schema=SentimentLLMOutput,
-            ),
-        )
-    except errors.APIError as exc:
-        # Code only: Google repeats the API key in some error bodies.
-        raise SentimentUnavailable(f"Gemini returned HTTP {exc.code}") from None
-    except Exception as exc:
-        raise SentimentUnavailable(
-            f"Gemini request failed: {type(exc).__name__}"
-        ) from exc
+    response = await _generate(prompt)
 
     try:
         output = SentimentLLMOutput.model_validate_json(response.text or "")

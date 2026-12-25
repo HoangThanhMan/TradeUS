@@ -9,17 +9,17 @@ The configured Gemini key returns `Permission denied: Consumer 'api_key:AIza***R
 - The student's training labels came from `mock` — the keyword fallback in `SentimentService._mock_sentiment_analysis`.
 - The "pipeline" column below is that same fallback (`mock`, 0/50 articles reached Gemini).
 
-So this is **student-vs-keyword-heuristic**, not student-vs-Gemini. The Sprint 2 definition of done asks for Gemini-vs-human next to student-vs-human; that row cannot be filled until a working key exists. Every script here is ready — restore the key, re-analyse the backlog, re-run T1.3/T1.4, then re-run this.
+So this is **student-vs-keyword-heuristic**, not student-vs-Gemini. The Sprint 2 definition of done asks for Gemini-vs-labels next to student-vs-labels; that row cannot be filled until a working key exists. Every script here is ready — restore the key, re-analyse the backlog, re-run T1.3/T1.4, then re-run this.
 
-What *is* legitimate below: the student-vs-human numbers (the student is a real trained model and the labels are real), the paired comparison, and the latency measurements.
+What *is* legitimate below: the student-vs-labels numbers (the student is a real trained model; the labels are drafts, see Caveats), the paired comparison, and the latency measurements.
 
 ## Eval-set isolation
 
-✅ None of the 50 labelled articles appear in the student's 140 training or 36 validation rows. The student-vs-human number below is measured on articles the student has never seen.
+✅ None of the 50 labelled articles appear in the student's 140 training or 36 validation rows. The student-vs-labels number below is measured on articles the student has never seen.
 
 ## The comparison that matters
 
-Both systems scored the same 50 hand-labelled articles, bucketed with the same thresholds.
+Both systems scored the same 50 labelled articles, bucketed with the same thresholds.
 
 | | Student (local) | Pipeline (API path) | Base checkpoint, untrained |
 |---|---|---|---|
@@ -79,11 +79,11 @@ On the 36 held-out `val.jsonl` rows — how closely the student reproduces the `
 | Bucket agreement | 27.8% |
 | Emotion agreement | 36.1% |
 
-This is a fidelity measure, not a quality one. A student can match its teacher perfectly and still be wrong about the world — which is why the human-labelled comparison above is the one that counts.
+This is a fidelity measure, not a quality one. A student can match its teacher perfectly and still be wrong about the world — which is why the comparison with the labels above is the one that counts.
 
-## Student confusion matrix (vs. human labels)
+## Student confusion matrix (vs. the labels)
 
-Rows are the human label, columns are the student's call.
+Rows are the label, columns are the student's call.
 
 | actual \ predicted | bullish | neutral | bearish |
 |---|---|---|---|
@@ -130,7 +130,7 @@ No dollar figure is shown because no price was supplied. Pass `--input-price-per
 
 ## Caveats
 
-- The 50 human labels are LLM-drafted pending review (`label_source: llm_draft`), so these are agreement rates against a draft reference, not verified ground truth.
+- The 50 labels are drafts by a language model, pending review (`label_source: llm_draft`), so these are agreement rates against a draft reference, not verified ground truth.
 - 50 articles is a small eval set: a single flipped article moves bucket accuracy by 2 points, so differences under ~5 points are noise.
 - The pipeline latency includes a failed Gemini round-trip before falling back, so it measures the current broken path, not a healthy API call.
 - Student latency is measured on CPU with no ONNX export or quantisation — it is a floor, not an optimised number.
@@ -140,6 +140,5 @@ No dollar figure is shown because no price was supplied. Pass `--input-price-per
 
 ```bash
 cd services/sentiment-service
-python -m eval.evaluate            # pipeline vs human
 python -m training.evaluate_distill  # student vs both
 ```

@@ -1,5 +1,5 @@
 """
-Evaluate the distilled student against both its teacher and the human labels.
+Evaluate the distilled student against both its teacher and the evaluation labels.
 
 Answers three questions, in increasing order of how much they matter:
 
@@ -7,11 +7,11 @@ Answers three questions, in increasing order of how much they matter:
    This says how faithfully the student imitates whatever produced its training
    labels. It is a fidelity number, not a quality number.
 
-2. **Student vs. human** — the student re-scored over workstream 2's
-   hand-labelled set (`eval/labeled_set.jsonl`), bucketed with the same
+2. **Student vs. labels** — the student re-scored over workstream 2's
+   labelled set (`eval/labeled_set.jsonl`), bucketed with the same
    thresholds the labeller used.
 
-3. **Student vs. human, next to pipeline vs. human, on the same 50 articles** —
+3. **Student vs. labels, next to pipeline vs. labels, on the same 50 articles** —
    the honest "how much quality did we trade for speed and cost" answer. Because
    both systems scored the identical articles, this is a *paired* comparison:
    the report breaks results down into who got what right, rather than putting
@@ -23,6 +23,9 @@ measured API round-trip, and the token accounting behind the per-article cost.
 Before any of that, the script verifies that no article in the labelled set
 appears in the student's training data. If that check fails, every number below
 it is meaningless, so it is a hard error rather than a warning.
+
+This is the experiment of August 2026. ``eval/evaluate.py`` compares the student
+with every other backend on the current, larger set.
 
 Usage:
     cd services/sentiment-service
@@ -42,13 +45,7 @@ from typing import Any
 
 import torch
 
-from eval.evaluate import (
-    BUCKETS,
-    accuracy,
-    bucket_score,
-    confusion_matrix,
-    per_class_scores,
-)
+from eval.evaluate import BUCKETS, bucket_score
 from training.train_distill import EMOTIONS, DualHeadStudent, spearman
 
 logger = logging.getLogger(__name__)
@@ -58,7 +55,8 @@ SERVICE_DIR = os.path.dirname(TRAINING_DIR)
 DEFAULT_ARTIFACTS_DIR = os.path.join(TRAINING_DIR, "artifacts")
 DEFAULT_DATA_DIR = os.path.join(TRAINING_DIR, "data")
 DEFAULT_LABELED_SET = os.path.join(SERVICE_DIR, "eval", "labeled_set.jsonl")
-DEFAULT_PIPELINE_REPORT = os.path.join(SERVICE_DIR, "eval", "report.json")
+# The keyword scores of August 2026, from when Gemini was unavailable.
+DEFAULT_PIPELINE_REPORT = os.path.join(TRAINING_DIR, "keyword_report.json")
 DEFAULT_REPORT_MD = os.path.join(TRAINING_DIR, "report.md")
 DEFAULT_REPORT_JSON = os.path.join(TRAINING_DIR, "report.json")
 
@@ -69,6 +67,55 @@ def load_jsonl(path: str) -> list[dict[str, Any]]:
         raise SystemExit(f"Missing {path}")
     with open(path, encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+def confusion_matrix(
+    predictions: list[dict[str, Any]], label_key: str, pred_key: str, classes: list[str]
+) -> dict[str, dict[str, int]]:
+    """Build a {true_class: {pred_class: count}} matrix over the given classes."""
+    matrix: dict[str, dict[str, int]] = {
+        true: dict.fromkeys(classes, 0) for true in classes
+    }
+    for row in predictions:
+        true = row.get(label_key)
+        pred = row.get(pred_key)
+        if true in matrix and pred in matrix[true]:
+            matrix[true][pred] += 1
+    return matrix
+
+
+def per_class_scores(
+    matrix: dict[str, dict[str, int]], classes: list[str]
+) -> dict[str, dict[str, float]]:
+    """Precision, recall and F1 per class, computed from the confusion matrix."""
+    scores: dict[str, dict[str, float]] = {}
+    for cls in classes:
+        tp = matrix[cls][cls]
+        predicted = sum(matrix[other][cls] for other in classes)
+        actual = sum(matrix[cls].values())
+
+        precision = tp / predicted if predicted else 0.0
+        recall = tp / actual if actual else 0.0
+        f1 = (
+            2 * precision * recall / (precision + recall)
+            if (precision + recall)
+            else 0.0
+        )
+        scores[cls] = {
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+            "support": actual,
+        }
+    return scores
+
+
+def accuracy(predictions: list[dict[str, Any]], label_key: str, pred_key: str) -> float:
+    """Share of rows where prediction equals label."""
+    if not predictions:
+        return 0.0
+    hits = sum(1 for row in predictions if row.get(label_key) == row.get(pred_key))
+    return hits / len(predictions)
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +249,7 @@ def check_leakage(labeled_rows: list[dict[str, Any]], data_dir: str) -> dict[str
 
     The export script holds these articles out by link; this verifies it
     actually happened, because a leak would silently turn the headline
-    student-vs-human number into a memorisation score.
+    student-vs-labels number into a memorisation score.
     """
     labeled_links = {row["link"] for row in labeled_rows}
 
@@ -272,7 +319,7 @@ def evaluate_vs_human(
     device: torch.device,
     emotions: list[str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Student vs. the hand labels, scored exactly as workstream 2 scored the pipeline."""
+    """Student vs. the labels, scored exactly as workstream 2 scored the pipeline."""
     texts = [
         f"{row['title']}\n\n{row['content']}"
         if row["content"] and row["content"] != row["title"]
@@ -546,15 +593,15 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("")
         lines.append(
             "So this is **student-vs-keyword-heuristic**, not student-vs-Gemini. "
-            "The Sprint 2 definition of done asks for Gemini-vs-human next to "
-            "student-vs-human; that row cannot be filled until a working key "
+            "The Sprint 2 definition of done asks for Gemini-vs-labels next to "
+            "student-vs-labels; that row cannot be filled until a working key "
             "exists. Every script here is ready — restore the key, re-analyse the "
             "backlog, re-run T1.3/T1.4, then re-run this."
         )
         lines.append("")
         lines.append(
-            "What *is* legitimate below: the student-vs-human numbers (the student "
-            "is a real trained model and the labels are real), the paired "
+            "What *is* legitimate below: the student-vs-labels numbers (the student "
+            "is a real trained model; the labels are drafts, see Caveats), the paired "
             "comparison, and the latency measurements."
         )
         lines.append("")
@@ -566,14 +613,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"✅ None of the {leakage['n_labeled']} labelled articles appear in the "
             f"student's {leakage['n_train']} training or {leakage['n_val']} "
-            "validation rows. The student-vs-human number below is measured on "
+            "validation rows. The student-vs-labels number below is measured on "
             "articles the student has never seen."
         )
     else:
         lines.append(
             f"❌ **{leakage['overlap_train'] + leakage['overlap_val']} labelled "
             "articles leaked into the student's training data.** The "
-            "student-vs-human number is a memorisation score, not an accuracy."
+            "student-vs-labels number is a memorisation score, not an accuracy."
         )
     lines.append("")
 
@@ -581,7 +628,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.append("## The comparison that matters")
     lines.append("")
     lines.append(
-        f"Both systems scored the same {student['n']} hand-labelled articles, "
+        f"Both systems scored the same {student['n']} labelled articles, "
         "bucketed with the same thresholds."
     )
     lines.append("")
@@ -750,14 +797,14 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.append(
         "This is a fidelity measure, not a quality one. A student can match its "
         "teacher perfectly and still be wrong about the world — which is why the "
-        "human-labelled comparison above is the one that counts."
+        "comparison with the labels above is the one that counts."
     )
     lines.append("")
 
     # --- Confusion matrix -------------------------------------------------
-    lines.append("## Student confusion matrix (vs. human labels)")
+    lines.append("## Student confusion matrix (vs. the labels)")
     lines.append("")
-    lines.append("Rows are the human label, columns are the student's call.")
+    lines.append("Rows are the label, columns are the student's call.")
     lines.append("")
     lines.append("| actual \\ predicted | " + " | ".join(BUCKETS) + " |")
     lines.append("|---" * (len(BUCKETS) + 1) + "|")
@@ -868,7 +915,6 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.append("")
     lines.append("```bash")
     lines.append("cd services/sentiment-service")
-    lines.append("python -m eval.evaluate            # pipeline vs human")
     lines.append("python -m training.evaluate_distill  # student vs both")
     lines.append("```")
     lines.append("")
@@ -923,7 +969,7 @@ def print_summary(report: dict[str, Any]) -> None:
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(
-        description="Evaluate the distilled student against teacher and human labels."
+        description="Evaluate the distilled student against its teacher and the evaluation labels."
     )
     parser.add_argument("--artifacts-dir", default=DEFAULT_ARTIFACTS_DIR)
     parser.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
@@ -948,10 +994,15 @@ def main() -> None:
         args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     )
 
+    with open(args.pipeline_report, encoding="utf-8") as fh:
+        pipeline_report = json.load(fh)
+
+    # The labelled set has grown since; compare on the articles both have.
+    scored_links = {row["link"] for row in pipeline_report["predictions"]}
     labeled_rows = [
         row
         for row in load_jsonl(args.labeled_set)
-        if row.get("label_sentiment_bucket")
+        if row.get("label_sentiment_bucket") and row["link"] in scored_links
     ]
     if not labeled_rows:
         raise SystemExit(f"{args.labeled_set} has no labelled rows.")
@@ -983,11 +1034,8 @@ def main() -> None:
         model, tokenizer, labeled_rows, device, emotions
     )
     logger.info(
-        "Student vs human: bucket %.1f%%", student_metrics["bucket_accuracy"] * 100
+        "Student vs labels: bucket %.1f%%", student_metrics["bucket_accuracy"] * 100
     )
-
-    with open(args.pipeline_report, encoding="utf-8") as fh:
-        pipeline_report = json.load(fh)
 
     paired = paired_comparison(student_predictions, pipeline_report["predictions"])
 
@@ -1043,7 +1091,7 @@ def main() -> None:
         },
         "cost": cost,
         "caveats": [
-            "The 50 human labels are LLM-drafted pending review "
+            "The 50 labels are drafts by a language model, pending review "
             "(`label_source: llm_draft`), so these are agreement rates against a "
             "draft reference, not verified ground truth.",
             "50 articles is a small eval set: a single flipped article moves bucket "
