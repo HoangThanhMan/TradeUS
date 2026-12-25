@@ -87,57 +87,6 @@ class PredictionPublisher:
         except Exception as e:
             logger.error(f"Failed to publish prediction: {e}")
             return False
-    
-    async def publish_alert(
-        self,
-        symbol: str,
-        signal: str,
-        message: str,
-        prediction: dict[str, Any],
-    ) -> bool:
-        """
-        Publish a prediction alert for significant price movements.
-        
-        Args:
-            symbol: Trading symbol
-            signal: Trading signal (STRONG_BUY, STRONG_SELL, etc.)
-            message: Alert message
-            prediction: Full prediction data
-            
-        Returns:
-            True if published successfully
-        """
-        if self._exchange is None:
-            return False
-        
-        try:
-            message_body = {
-                "event": EventType.PREDICTION_ALERT.value,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "source": settings.service_name,
-                "data": {
-                    "symbol": symbol,
-                    "signal": signal,
-                    "message": message,
-                    "prediction": prediction,
-                },
-            }
-            
-            msg = Message(
-                body=json.dumps(message_body).encode(),
-                content_type="application/json",
-            )
-            
-            routing_key = f"prediction.alert.{symbol.lower()}"
-            
-            await self._exchange.publish(msg, routing_key=routing_key)
-            
-            logger.info(f"Alert published for {symbol}: {signal}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Failed to publish alert: {e}")
-            return False
 
 
 # Publisher singleton

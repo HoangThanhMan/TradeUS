@@ -1,6 +1,5 @@
 """
 RabbitMQ consumer for receiving price data from collector-price.
-Fetches sentiment directly from sentiment-service via HTTP API.
 Triggers predictions when new data arrives.
 """
 
@@ -13,7 +12,6 @@ from aio_pika import IncomingMessage, ExchangeType
 
 from app.config import settings
 from app.rabbitmq.connection import RabbitMQConnection
-from app.rabbitmq.schemas import EventType
 from app.ml.candle_buffer import (
     MIN_CANDLES,
     MODEL_INTERVAL,
@@ -36,7 +34,6 @@ PRICE_ROUTING_KEY = "price.#"  # Match: price.btcusdt, price.ethusdt, etc.
 class PredictionConsumer:
     """
     Consumer for processing incoming price messages from collector-price.
-    Fetches sentiment data directly from sentiment-service via HTTP API.
     Automatically triggers predictions when sufficient data is available.
     """
     
@@ -45,7 +42,6 @@ class PredictionConsumer:
         self._running = False
         self._tasks: list[asyncio.Task] = []
         self._publisher = None
-        self._sentiment_client = None
     
     async def start(self) -> None:
         """Start consuming messages from price queues."""
@@ -60,10 +56,6 @@ class PredictionConsumer:
             from app.rabbitmq.publisher import get_publisher
             self._publisher = await get_publisher()
             
-            # Get sentiment client for fetching sentiment via HTTP
-            from app.services import get_sentiment_client
-            self._sentiment_client = get_sentiment_client()
-            
             # Start price consumer (subscribe to collector-price via RabbitMQ)
             price_task = asyncio.create_task(
                 self._consume_price_updates(),
@@ -72,7 +64,6 @@ class PredictionConsumer:
             self._tasks.append(price_task)
             
             logger.info("RabbitMQ price consumer started")
-            logger.info(f"Sentiment will be fetched from: {settings.sentiment_service_url}")
             
         except Exception as e:
             logger.error(f"Failed to start consumers: {e}")
@@ -133,30 +124,6 @@ class PredictionConsumer:
                 await asyncio.sleep(5)
                 asyncio.create_task(self._consume_price_updates())
     
-    async def _fetch_sentiment_from_service(self, symbol: str) -> float:
-        """
-        Fetch sentiment directly from sentiment-service via HTTP API.
-        
-        Args:
-            symbol: Trading symbol (e.g., BTCUSDT)
-            
-        Returns:
-            Sentiment score (-1 to 1), default 0 if not available
-        """
-        if self._sentiment_client is None:
-            return 0.0
-        
-        try:
-            sentiment_data = await self._sentiment_client.get_latest_sentiment(symbol)
-            if sentiment_data:
-                sentiment = sentiment_data.get("sentiment", 0.0)
-                logger.debug(f"Fetched sentiment for {symbol}: {sentiment}")
-                return float(sentiment)
-        except Exception as e:
-            logger.warning(f"Failed to fetch sentiment for {symbol}: {e}")
-        
-        return 0.0
-    
     async def _process_price_message(self, message: IncomingMessage) -> None:
         """
         Store a closed candle and, when enabled, publish a prediction.
@@ -184,13 +151,8 @@ class PredictionConsumer:
 
                 # Only auto-predict if enabled in config
                 if settings.auto_predict and model_manager.can_predict(symbol, interval):
-                    # Fetch sentiment from sentiment-service via HTTP API
-                    sentiment = await self._fetch_sentiment_from_service(symbol)
-                    model_manager.update_sentiment(symbol, sentiment)
-                    
-                    # Make prediction
                     prediction = model_manager.predict(symbol, interval)
-                    if prediction and self._publisher:
+                    if self._publisher:
                         await self._publisher.publish_prediction(prediction)
                 
             except json.JSONDecodeError:

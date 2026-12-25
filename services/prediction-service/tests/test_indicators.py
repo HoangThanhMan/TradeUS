@@ -1,157 +1,94 @@
 """
-Unit tests for TechnicalIndicatorCalculator.
+Tests for the model's inputs.
 
-These are the pure functions behind every prediction — feature values go
-straight into the model, so a silent change here shifts every signal the
-platform emits. They need no model, no network and no database, which makes
-them the right thing to gate CI on.
+These functions feed both training and the live service, so a silent change here
+shifts every prediction. They need no model, no network and no database.
 """
 
 import numpy as np
 import pytest
 
-from app.ml.indicators import TechnicalIndicatorCalculator as Calc
+from app.ml.indicators import FEATURES, bollinger_width, features, macd_histogram, rsi
 
 
 def rising(n=60, start=100.0, step=1.0):
     """A strictly increasing close series."""
-    return np.array([start + i * step for i in range(n)], dtype=float)
+    return start + step * np.arange(n)
 
 
 def falling(n=60, start=160.0, step=1.0):
     """A strictly decreasing close series."""
-    return np.array([start - i * step for i in range(n)], dtype=float)
+    return start - step * np.arange(n)
 
 
-def flat(n=60, value=100.0):
-    """A constant close series."""
-    return np.full(n, value, dtype=float)
+def random_closes(n=120, seed=0):
+    """A random walk that stays above zero."""
+    return 100 * np.exp(np.cumsum(np.random.default_rng(seed).normal(0, 0.01, n)))
 
 
 class TestRSI:
-    """RSI must stay in range and track direction."""
+    """RSI must stay in range and follow the direction."""
 
-    def test_all_gains_is_maximal(self):
-        """A series that only rises has no losses, so RSI pins at 100."""
-        assert Calc.calculate_rsi(rising()) == 100.0
-
-    def test_all_losses_is_minimal(self):
-        """A series that only falls should sit at the bottom of the range."""
-        assert Calc.calculate_rsi(falling()) == pytest.approx(0.0)
+    def test_only_gains_and_only_losses_are_the_extremes(self):
+        assert rsi(rising())[-1] == 100.0
+        assert rsi(falling())[-1] == pytest.approx(0.0)
 
     def test_stays_within_bounds(self):
-        """RSI is a bounded oscillator for any input."""
-        rng = np.random.default_rng(0)
-        for _ in range(20):
-            closes = 100 + np.cumsum(rng.normal(0, 2, 80))
-            assert 0.0 <= Calc.calculate_rsi(closes) <= 100.0
+        values = rsi(random_closes())[14:]
 
-    def test_neutral_default_when_data_is_short(self):
-        """Too few candles must return the neutral default, not raise."""
-        assert Calc.calculate_rsi(np.array([100.0, 101.0])) == 50.0
+        assert np.all((values >= 0) & (values <= 100))
 
-    def test_rising_scores_above_falling(self):
-        """The whole point of RSI: direction has to move the number."""
-        assert Calc.calculate_rsi(rising()) > Calc.calculate_rsi(falling())
+    def test_has_no_value_without_enough_candles(self):
+        assert np.isnan(rsi(rising(14))).all()
+        assert not np.isnan(rsi(rising(15))[-1])
 
 
 class TestMACD:
-    """MACD histogram sign should follow momentum."""
+    """The sign of the MACD histogram follows the momentum."""
 
-    def test_zero_when_price_is_flat(self):
-        """No trend means no divergence between the EMAs."""
-        assert Calc.calculate_macd(flat()) == pytest.approx(0.0, abs=1e-9)
-
-    def test_zero_default_when_data_is_short(self):
-        """Below the slow+signal window there is nothing to compute."""
-        assert Calc.calculate_macd(np.array([100.0, 101.0, 102.0])) == 0.0
+    def test_is_zero_when_the_price_is_flat(self):
+        assert macd_histogram(np.full(60, 100.0))[-1] == pytest.approx(0.0, abs=1e-9)
 
     def test_uptrend_and_downtrend_have_opposite_signs(self):
-        """A sustained trend must produce a histogram of the matching sign."""
-        assert Calc.calculate_macd(rising()) > 0
-        assert Calc.calculate_macd(falling()) < 0
+        assert macd_histogram(rising())[-1] > 0
+        assert macd_histogram(falling())[-1] < 0
 
 
 class TestBollingerWidth:
-    """Bollinger width measures volatility, and its scale matters."""
+    """The width measures volatility, in percent."""
 
-    def test_zero_when_price_is_flat(self):
-        """No dispersion means no band width."""
-        assert Calc.calculate_bollinger_width(flat()) == pytest.approx(0.0)
+    def test_is_zero_when_the_price_is_flat(self):
+        assert bollinger_width(np.full(60, 100.0))[-1] == pytest.approx(0.0)
 
-    def test_widens_with_volatility(self):
-        """A noisier series must produce a wider band."""
-        rng = np.random.default_rng(1)
-        calm = 100 + rng.normal(0, 0.5, 60)
-        wild = 100 + rng.normal(0, 5.0, 60)
+    def test_is_a_percentage_of_the_mean(self):
+        closes = random_closes(60)
+        last = closes[-20:]
 
-        assert Calc.calculate_bollinger_width(wild) > Calc.calculate_bollinger_width(
-            calm
+        # (mean + 2 std) - (mean - 2 std) = 4 std
+        assert bollinger_width(closes)[-1] == pytest.approx(4 * last.std() / last.mean() * 100)
+
+
+class TestFeatures:
+    """What reaches the model."""
+
+    def test_one_row_per_candle_and_one_column_per_feature(self):
+        matrix = features(random_closes(120), np.arange(1.0, 121.0))
+
+        assert matrix.shape == (120, len(FEATURES))
+        assert np.isfinite(matrix[33:]).all(), "33 candles are the longest warm-up"
+
+    def test_a_row_does_not_depend_on_later_candles(self):
+        """Otherwise the training data would contain the answers."""
+        closes, volumes = random_closes(120), np.random.default_rng(1).lognormal(5, 1, 120)
+        whole = features(closes, volumes)
+
+        for end in (40, 77, 119):
+            np.testing.assert_allclose(features(closes[:end], volumes[:end]), whole[:end])
+
+    def test_do_not_depend_on_the_price_level(self):
+        """Bitcoin cost 4,000 dollars when the training data starts, and 50,000 later."""
+        closes, volumes = random_closes(120), np.ones(120)
+
+        np.testing.assert_allclose(
+            features(closes, volumes)[33:], features(closes * 12.5, volumes)[33:]
         )
-
-    def test_zero_default_when_data_is_short(self):
-        """Fewer candles than the window returns the default."""
-        assert Calc.calculate_bollinger_width(np.array([100.0, 101.0])) == 0.0
-
-    def test_is_a_percentage_like_the_training_data(self):
-        """The model was trained on ``bollinger_wband()``, a percentage."""
-        rng = np.random.default_rng(2)
-        closes = 100 + rng.normal(0, 2, 60)
-
-        sma = float(np.mean(closes[-20:]))
-        std = float(np.std(closes[-20:]))
-
-        # (sma + 2 std) - (sma - 2 std) = 4 std
-        assert Calc.calculate_bollinger_width(closes) == pytest.approx(
-            4 * std / sma * 100
-        )
-
-
-class TestFeatureMatrix:
-    """calculate_features assembles what actually reaches the model."""
-
-    @staticmethod
-    def buffer(n=80):
-        """An OHLCV buffer shaped like the price buffer the service keeps."""
-        rng = np.random.default_rng(3)
-        closes = 100 + np.cumsum(rng.normal(0, 1, n))
-        return [
-            {"close": float(c), "volume": float(1000 + i)}
-            for i, c in enumerate(closes)
-        ]
-
-    def test_returns_none_when_buffer_is_too_small(self):
-        """Under 50 candles there is not enough history for the indicators."""
-        assert Calc.calculate_features([{"close": 1.0, "volume": 1.0}] * 10) is None
-
-    def test_column_count_matches_the_model_input(self):
-        """
-        Six features, in the order the checkpoint was trained on.
-
-        A change here silently feeds the LSTM shuffled inputs, which produces
-        confident nonsense rather than an error.
-        """
-        features = Calc.calculate_features(self.buffer())
-
-        assert features is not None
-        assert features.shape[1] == 6
-
-    def test_sentiment_is_broadcast_into_every_row(self):
-        """The service caches one sentiment per symbol and reuses it."""
-        features = Calc.calculate_features(self.buffer(), sentiment=0.42)
-
-        assert np.allclose(features[:, 2], 0.42)
-
-    def test_row_count_accounts_for_the_macd_warmup(self):
-        """Rows start at index 26, the MACD slow period."""
-        buffer = self.buffer(80)
-
-        features = Calc.calculate_features(buffer)
-
-        assert len(features) == len(buffer) - 26
-
-    def test_output_is_finite(self):
-        """NaN or inf reaching the scaler poisons every downstream prediction."""
-        features = Calc.calculate_features(self.buffer())
-
-        assert np.all(np.isfinite(features))

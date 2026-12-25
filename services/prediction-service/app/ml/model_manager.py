@@ -1,13 +1,14 @@
 """
-ML Model management module.
-Handles loading, inference and management of LSTM prediction models.
-Compatible with train_v3.ipynb notebook architecture.
+The direction model: its network, its file format and its use on live candles.
+
+``training/walk_forward.py`` trains the network defined here and writes the file with
+``save_checkpoint``; ``eval/report.md`` says how good it is.
 """
 
 import logging
 import os
-from typing import Optional, Any
-from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -15,40 +16,28 @@ import torch.nn as nn
 
 from app.config import settings
 from app.ml.candle_buffer import CandleBuffer, candle_buffer
-# TechnicalIndicatorCalculator now lives in its own torch-free module; it is
-# re-exported here so existing imports of it keep working.
-from app.ml.indicators import TechnicalIndicatorCalculator
+from app.ml.indicators import FEATURES, WINDOW, features
 
 logger = logging.getLogger(__name__)
 
 
 class CryptoPredictor(nn.Module):
-    """
-    LSTM-based model for cryptocurrency price prediction.
-    Must match the architecture defined in train_v3.ipynb notebook.
-    
-    Architecture:
-    - LSTM layers with configurable hidden dimensions
-    - Dropout for regularization
-    - Linear output layer for log return prediction
-    """
+    """An LSTM over a window of candles with a single output."""
 
     def __init__(
         self,
         input_dim: int,
-        hidden_dim: int,
-        num_layers: int,
-        output_dim: int = 1,
+        hidden_dim: int = 64,
+        num_layers: int = 2,
         dropout: float = 0.2,
     ):
-        super(CryptoPredictor, self).__init__()
-
-        self.input_dim = input_dim
-        self.hidden_dim = hidden_dim
-        self.num_layers = num_layers
-        self.output_dim = output_dim
-        self.dropout = dropout
-
+        super().__init__()
+        self.config = {
+            "input_dim": input_dim,
+            "hidden_dim": hidden_dim,
+            "num_layers": num_layers,
+            "dropout": dropout,
+        }
         self.lstm = nn.LSTM(
             input_size=input_dim,
             hidden_size=hidden_dim,
@@ -56,301 +45,109 @@ class CryptoPredictor(nn.Module):
             batch_first=True,
             dropout=dropout if num_layers > 1 else 0,
         )
-
-        self.fc = nn.Linear(hidden_dim, output_dim)
+        self.fc = nn.Linear(hidden_dim, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Forward pass through the network."""
-        # x shape: (Batch, Seq_Len, Features)
+        """Turn (batch, candles, features) into one number per window."""
         out, _ = self.lstm(x)
-
-        # Take output at the last time step
-        last_out = out[:, -1, :]
-        prediction = self.fc(last_out)
-        return prediction
+        return self.fc(out[:, -1, :]).squeeze(-1)
 
 
-class RobustScalerReconstructor:
-    """
-    Reconstruct RobustScaler from saved parameters.
-    Compatible with sklearn's RobustScaler.
-    
-    RobustScaler formula:
-    - transform: (X - center) / scale
-    - inverse_transform: X * scale + center
-    """
-
-    def __init__(self, scaler_params: dict):
-        """
-        Initialize from saved scaler parameters.
-        
-        Args:
-            scaler_params: Dict with 'center' and 'scale' arrays
-        """
-        self.center_ = np.array(scaler_params["center"])
-        self.scale_ = np.array(scaler_params["scale"])
-
-    def transform(self, X: np.ndarray) -> np.ndarray:
-        """Transform data using loaded scaler parameters."""
-        X = np.asarray(X)
-        return (X - self.center_) / self.scale_
-
-    def inverse_transform(self, X: np.ndarray) -> np.ndarray:
-        """Inverse transform data back to original scale."""
-        X = np.asarray(X)
-        return X * self.scale_ + self.center_
+def save_checkpoint(
+    path: str | Path,
+    model: CryptoPredictor,
+    *,
+    center: np.ndarray,
+    scale: np.ndarray,
+    calibration: float,
+    trained_until: str,
+    evaluation: dict[str, Any],
+    feature_cols: list[str] = FEATURES,
+) -> None:
+    """Write everything the service needs, as plain numbers and tensors."""
+    torch.save(
+        {
+            "model_config": model.config,
+            "model_state_dict": model.state_dict(),
+            "feature_cols": list(feature_cols),
+            "center": [float(value) for value in center],
+            "scale": [float(value) for value in scale],
+            "calibration": float(calibration),
+            "trained_until": trained_until,
+            "evaluation": evaluation,
+        },
+        path,
+    )
 
 
 class ModelManager:
-    """
-    Manages ML model lifecycle: loading and inference on the closed-candle buffer.
-    Compatible with train_v3.ipynb notebook output.
-    """
+    """Loads the model and applies it to the closed candles of the buffer."""
 
     def __init__(self, buffer: CandleBuffer = candle_buffer):
-        self.model: Optional[CryptoPredictor] = None
-        self.scaler_X: Optional[RobustScalerReconstructor] = None
-        self.scaler_y: Optional[RobustScalerReconstructor] = None
-        self.feature_cols: list[str] = []
-        self.window_size: int = 24
-        self.device: torch.device = torch.device(
-            "cuda" if torch.cuda.is_available() else "cpu"
-        )
-        self.extra_info: dict = {}
-        self.is_loaded: bool = False
-
-        # Closed candles per symbol and interval
         self.buffer = buffer
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.model: CryptoPredictor | None = None
+        self.is_loaded = False
+        self.center = np.zeros(len(FEATURES))
+        self.scale = np.ones(len(FEATURES))
+        self.calibration = 1.0
+        self.trained_until: str | None = None
+        # Measured on hours after the training data; shown next to every prediction
+        self.evaluation: dict[str, Any] = {}
 
-        # Latest sentiment for each symbol
-        self.sentiment_cache: dict[str, float] = {}
-        
-        # Technical indicator calculator
-        self.indicator_calc = TechnicalIndicatorCalculator()
-
-    def load_model(self, model_path: str = None) -> bool:
-        """
-        Load model from checkpoint file.
-        
-        Expected checkpoint structure (from train_v3.ipynb):
-        - model_config: dict with input_dim, hidden_dim, num_layers, output_dim, dropout
-        - model_state_dict: PyTorch state dict
-        - feature_cols: list of feature column names
-        - window_size: int
-        - scaler_X_params: dict with 'center' and 'scale'
-        - scaler_y_params: dict with 'center' and 'scale'
-        - extra_info: optional dict with training info (e.g., rmse)
-
-        Args:
-            model_path: Path to the model checkpoint file.
-
-        Returns:
-            True if loaded successfully, False otherwise.
-        """
-        if model_path is None:
-            model_path = settings.model_path
-
-        # Check if path is relative, make it relative to project root directory
-        if not os.path.isabs(model_path):
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            model_path = os.path.join(base_dir, model_path)
-
-        if not os.path.exists(model_path):
-            logger.warning(f"Model file not found: {model_path}")
-            return False
+    def load_model(self, model_path: str | None = None) -> bool:
+        """Load a file written by ``save_checkpoint``. Returns False if that fails."""
+        path = model_path or settings.model_path
+        if not os.path.isabs(path):
+            path = str(Path(__file__).parents[2] / path)
 
         try:
-            logger.info(f"Loading model from: {model_path}")
-            checkpoint = torch.load(
-                model_path, map_location=self.device, weights_only=False
-            )
-
-            # Recreate model from config
-            config = checkpoint["model_config"]
-            self.model = CryptoPredictor(
-                input_dim=config["input_dim"],
-                hidden_dim=config["hidden_dim"],
-                num_layers=config["num_layers"],
-                output_dim=config["output_dim"],
-                dropout=config["dropout"],
-            )
-
-            self.model.load_state_dict(checkpoint["model_state_dict"])
-            self.model.to(self.device)
-            self.model.eval()
-
-            # Load RobustScalers (train_v3.ipynb format)
-            if "scaler_X_params" in checkpoint:
-                self.scaler_X = RobustScalerReconstructor(checkpoint["scaler_X_params"])
-                logger.info("Loaded scaler_X from scaler_X_params")
-            elif "scaler_X" in checkpoint:
-                # Fallback for older format
-                self.scaler_X = RobustScalerReconstructor(checkpoint["scaler_X"])
-                logger.info("Loaded scaler_X from scaler_X (legacy format)")
-                
-            if "scaler_y_params" in checkpoint:
-                self.scaler_y = RobustScalerReconstructor(checkpoint["scaler_y_params"])
-                logger.info("Loaded scaler_y from scaler_y_params")
-            elif "scaler_y" in checkpoint:
-                self.scaler_y = RobustScalerReconstructor(checkpoint["scaler_y"])
-                logger.info("Loaded scaler_y from scaler_y (legacy format)")
-
-            # Load metadata
-            self.feature_cols = checkpoint.get(
-                "feature_cols", 
-                ["log_ret", "volume_log", "sentiment", "rsi", "macd", "bb_width"]
-            )
-            self.window_size = checkpoint.get("window_size", 24)
-            self.extra_info = checkpoint.get("extra_info", {})
-
-            self.is_loaded = True
-            logger.info(f"Model loaded successfully!")
-            logger.info(f"  - Window size: {self.window_size}")
-            logger.info(f"  - Features: {self.feature_cols}")
-            logger.info(f"  - Device: {self.device}")
-            logger.info(f"  - Extra info: {self.extra_info}")
-
-            return True
-
+            checkpoint = torch.load(path, map_location=self.device, weights_only=True)
+            if checkpoint["feature_cols"] != FEATURES:
+                raise ValueError(f"trained on {checkpoint['feature_cols']}, not {FEATURES}")
+            model = CryptoPredictor(**checkpoint["model_config"])
+            model.load_state_dict(checkpoint["model_state_dict"])
+            self.center = np.array(checkpoint["center"])
+            self.scale = np.array(checkpoint["scale"])
+            self.calibration = checkpoint["calibration"]
+            self.trained_until = checkpoint["trained_until"]
+            self.evaluation = checkpoint["evaluation"]
         except Exception as e:
-            logger.error(f"Failed to load model: {e}", exc_info=True)
+            logger.error(f"Failed to load model {path}: {e}")
             return False
 
-    def update_sentiment(self, symbol: str, sentiment: float) -> None:
-        """
-        Update sentiment cache for a symbol.
-
-        Args:
-            symbol: Trading symbol
-            sentiment: Sentiment score (-1 to 1)
-        """
-        self.sentiment_cache[symbol] = sentiment
-        logger.debug(f"Sentiment updated for {symbol}: {sentiment}")
-
-    def get_sentiment(self, symbol: str) -> float:
-        """Get current sentiment for a symbol, default to 0 (neutral)."""
-        return self.sentiment_cache.get(symbol, 0.0)
+        self.model = model.to(self.device).eval()
+        self.is_loaded = True
+        logger.info(f"Model loaded: {path}, trained until {self.trained_until}")
+        return True
 
     def can_predict(self, symbol: str, interval: str) -> bool:
         """Whether the model is loaded and the buffer holds enough history."""
         return self.is_loaded and self.buffer.is_ready(symbol, interval)
 
-    def predict(self, symbol: str, interval: str) -> Optional[dict[str, Any]]:
+    def predict(self, symbol: str, interval: str) -> dict[str, Any]:
         """
-        Make a price prediction for the given symbol and interval.
-        
-        The model predicts log return for the next period.
-        Price reconstruction: Price_t+1 = Price_t * exp(Log_Return)
+        How likely the next candle closes higher than the last one.
 
-        Args:
-            symbol: Trading symbol
-            interval: Time interval
-
-        Returns:
-            Prediction result dict or None if prediction fails
+        Call it only when ``can_predict`` is true.
         """
-        if not self.can_predict(symbol, interval):
-            logger.warning(f"Cannot predict for {symbol}/{interval}: insufficient data")
-            return None
+        candles = self.buffer.candles(symbol, interval)
+        closes = np.array([c["close"] for c in candles])
+        volumes = np.array([c["volume"] for c in candles])
+        window = (features(closes, volumes)[-WINDOW:] - self.center) / self.scale
 
-        try:
-            # Unbroken run of closed candles, oldest first
-            buffer = self.buffer.candles(symbol, interval)
-            
-            # Get current sentiment
-            sentiment = self.get_sentiment(symbol)
-            
-            # Calculate technical indicators and features
-            all_features = self.indicator_calc.calculate_features(buffer, sentiment)
-            
-            if all_features is None or len(all_features) < self.window_size:
-                logger.warning(f"Insufficient features calculated for {symbol}/{interval}")
-                return None
-            
-            # Get the last window_size features
-            window_features = all_features[-self.window_size:]
+        with torch.no_grad():
+            x = torch.tensor(window, dtype=torch.float32, device=self.device)
+            score = self.model(x.unsqueeze(0)).item()
+        probability = 1 / (1 + np.exp(-self.calibration * score))
 
-            # Scale features
-            if self.scaler_X:
-                window_features = self.scaler_X.transform(window_features)
-
-            # Convert to tensor and add batch dimension
-            X = torch.FloatTensor(window_features).unsqueeze(0).to(self.device)
-
-            # Inference - model predicts scaled log return
-            with torch.no_grad():
-                pred_scaled = self.model(X).cpu().numpy()
-
-            # Inverse transform to get raw log return
-            if self.scaler_y:
-                pred_log_ret = self.scaler_y.inverse_transform(pred_scaled)[0][0]
-            else:
-                pred_log_ret = pred_scaled[0][0]
-
-            # Get current price (last close in buffer)
-            current_price = float(buffer[-1].get("close", 0))
-
-            # Price reconstruction: Price_t+1 = Price_t * exp(Log_Return)
-            predicted_price = current_price * np.exp(pred_log_ret)
-
-            # Calculate price change
-            price_change = predicted_price - current_price
-            price_change_pct = (price_change / current_price * 100) if current_price > 0 else 0
-
-            # Determine signal based on prediction
-            if price_change_pct > 1.5:
-                signal = "STRONG_BUY"
-                signal_color = "#00c853"  # Green
-                message = "🚀 Price is expected to rise strongly"
-            elif price_change_pct > 0.5:
-                signal = "BUY"
-                signal_color = "#69f0ae"  # Light green
-                message = "📈 Price shows an upward trend"
-            elif price_change_pct < -1.5:
-                signal = "STRONG_SELL"
-                signal_color = "#ff1744"  # Red
-                message = "⚠️ Price is expected to drop sharply"
-            elif price_change_pct < -0.5:
-                signal = "SELL"
-                signal_color = "#ff8a80"  # Light red
-                message = "📉 Price shows a downward trend"
-            else:
-                signal = "HOLD"
-                signal_color = "#9e9e9e"  # Gray
-                message = "➡️ Price is expected to remain stable"
-
-            result = {
-                "symbol": symbol,
-                "interval": interval,
-                "current_price": round(current_price, 2),
-                "predicted_price": round(float(predicted_price), 2),
-                "price_change": round(price_change, 2),
-                "price_change_percent": round(price_change_pct, 4),
-                "predicted_log_return": round(float(pred_log_ret), 6),
-                "signal": signal,
-                "signal_color": signal_color,
-                "message": message,
-                "sentiment": round(sentiment, 4),
-                "timestamp": datetime.utcnow().isoformat(),
-                "model_info": {
-                    "window_size": self.window_size,
-                    "buffer_size": len(buffer),
-                    "features": self.feature_cols,
-                    "rmse": self.extra_info.get("rmse", "N/A"),
-                },
-            }
-
-            logger.info(
-                f"Prediction for {symbol}/{interval}: "
-                f"${current_price:.2f} -> ${predicted_price:.2f} ({price_change_pct:+.2f}%) "
-                f"[log_ret: {pred_log_ret:.6f}]"
-            )
-
-            return result
-
-        except Exception as e:
-            logger.error(f"Prediction failed for {symbol}/{interval}: {e}", exc_info=True)
-            return None
+        return {
+            "symbol": symbol,
+            "interval": interval,
+            "as_of": self.buffer.as_of(symbol, interval),
+            "last_close": closes[-1].item(),
+            "probability_up": round(float(probability), 4),
+        }
 
     def get_buffer_status(self) -> dict:
         """Get status of all price buffers."""

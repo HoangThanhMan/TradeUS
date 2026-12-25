@@ -33,9 +33,9 @@ jobs:
             lint: app/config.py app/ml app/services/gemini_client.py app/services/pending_analysis.py eval scripts training tests/test_gemini_backend.py tests/test_local_backend.py tests/test_sentiment_eval.py
             tests: tests
           - service: prediction-service
-            lint: app/ml/candle_buffer.py app/ml/evaluate.py app/ml/indicators.py app/routes/market_routes.py app/services/candle_backfill.py tests/fixtures tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py tests/test_market_routes.py tests/test_prediction_flow.py
+            lint: app/ml app/routes app/services eval training tests
             # The other tests import the model, which needs torch.
-            tests: tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py tests/test_market_routes.py
+            tests: tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py tests/test_market_routes.py tests/test_report.py tests/test_training_data.py
           - service: symbol-alert-service
             lint: tests
             tests: tests

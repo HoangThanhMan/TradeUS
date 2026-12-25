@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.ml.candle_buffer import candle_buffer
-from app.ml.indicators import TechnicalIndicatorCalculator
+from app.ml.indicators import rsi
 from app.services.candle_backfill import is_current
 
 router = APIRouter(prefix="/market", tags=["Market"])
@@ -74,7 +74,7 @@ async def get_market_snapshot(
         change_24h_pct=round((closes[-1] / closes[-1 - HOURS] - 1) * 100, 4),
         high_24h=max(c["high"] for c in day),
         low_24h=min(c["low"] for c in day),
-        rsi_14=round(TechnicalIndicatorCalculator.calculate_rsi(closes), 2),
+        rsi_14=round(float(rsi(closes)[-1]), 2),
         volatility_24h_pct=round(
             float(np.std(np.diff(np.log(closes[-1 - HOURS :])))) * 100, 4
         ),

@@ -1,15 +1,14 @@
 # Prediction Service
 
-Serves an experimental LSTM for the next hourly BTCUSDT return, and measured market data for the chat agent. The model does not beat chance on direction; read its [model card](models/README.md) before using the output.
+Says how likely the next hourly BTCUSDT candle closes higher, with an experimental LSTM, and serves measured market data for the chat agent. The model is right only slightly more often than a coin flip; read its [model card](models/README.md) before using the output.
 
 ## Overview
 
 The Prediction Service is part of the TradeUS microservices architecture. It:
 
 1. **Subscribes** to the prices `collector-price` publishes and keeps the last 200 closed hourly candles of each pair
-2. **Reads** the current news sentiment from `sentiment-service` over HTTP
-3. **Predicts** the next hourly return of BTCUSDT
-4. **Reports** the last close, 24-hour change, range, RSI and volatility of every pair it holds
+2. **Predicts** whether the next hourly candle of BTCUSDT closes higher
+3. **Reports** the last close, 24-hour change, range, RSI and volatility of every pair it holds
 
 ## Architecture
 
@@ -19,10 +18,10 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 └─────────────────┘   tradex.prices   │                    │
                                       │  ┌──────────────┐  │
                                       │  │ LSTM Model   │  │
-┌──────────────────┐   HTTP API       │  │              │  │
-│ sentiment-service│ ◀─────────────── │  └──────────────┘  │
-└──────────────────┘                  │         │          │
-                                      │         ▼          │
+┌──────────────────┐     REST API     │  │              │  │
+│ Binance (candles │ ◀─────────────── │  └──────────────┘  │
+│ missed earlier)  │                  │         │          │
+└──────────────────┘                  │         ▼          │
                                       │  ┌──────────────┐  │
                                       │  │  Prediction  │  │
                                       │  └──────────────┘  │
@@ -41,18 +40,17 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 ## Data Flow
 
 1. **Price Data**: `collector-price` → RabbitMQ → `prediction-service`
-2. **Sentiment Data**: `prediction-service` → HTTP API → `sentiment-service`
-3. **Predictions**: `API Gateway` → HTTP API → `prediction-service`
-4. **Frontend**: `Frontend` → `API Gateway` → Prediction Results
+2. **Predictions**: `API Gateway` → HTTP API → `prediction-service`
+3. **Frontend**: `Frontend` → `API Gateway` → Prediction Results
 
 ## Features
 
-- **BTCUSDT 1h only**: The checkpoint was trained on this pair; any other pair or interval gets a 422
+- **BTCUSDT 1h only**: The model was trained on this pair; any other pair or interval gets a 422
 - **Closed candles only**: Updates of an unfinished candle are dropped, and a gap in the history blocks predictions until it is refilled
 - **Backfill**: Loads the last 200 hourly candles from the Binance spot API at startup, after a gap, and when a request finds that the live stream has missed a candle
 - **No outdated prices**: When a closed candle is missing and cannot be loaded, snapshot and prediction answer 503 and name the time of the last price
-- **Training-equivalent indicators**: RSI, MACD and Bollinger width are tested against the `ta` library used in training
-- **Experimental signal**: The model does not beat a majority-class baseline on direction; see [eval/report.md](eval/report.md)
+- **One source of features**: Training and serving call the same functions in `app/ml/indicators.py`, which a test compares with the `ta` library
+- **A probability, no trading signal**: The answer is the chance of a higher close, corrected so that it is not overconfident; [eval/report.md](eval/report.md) shows how far to trust it
 
 ## API Endpoints
 
@@ -62,11 +60,10 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 - `GET /health/live` - Liveness check
 
 ### Predictions
-- `GET /predictions/predict?symbol=BTCUSDT&interval=1h` - Get prediction
+- `GET /predictions/predict?symbol=BTCUSDT&interval=1h` - Chance that the next candle closes higher
 - `GET /predictions/buffer-status` - Check data buffer status
-- `GET /predictions/model-info` - Get model information
+- `GET /predictions/model-info` - Inputs, end of the training data and measured hit rate of the model
 - `GET /predictions/symbols` - List available symbols
-- `POST /predictions/update-sentiment` - Manual sentiment update; through the API gateway for admins only
 
 ### Market
 - `GET /market/snapshot?symbol=ETHUSDT` - Last close, 24h change and range, RSI and volatility from closed hourly candles; 404 for an unknown symbol, 503 with fewer than 25 candles or without current prices
@@ -110,19 +107,17 @@ RABBITMQ_URL=amqp://guest:guest@localhost:5672
 
 # Model
 MODEL_PATH=models/crypto_predictor_btcusdt.pt
-
-# Sentiment Service
-SENTIMENT_SERVICE_URL=http://localhost:8001
 ```
 
 ### Training the Model
 
-Use the Jupyter notebook at `notebook/train_v3.ipynb` to train the model:
+```bash
+pip install -r training/requirements.txt
+python -m training.walk_forward   # about half an hour on ten CPU cores
+python -m eval.report
+```
 
-1. Prepare sentiment data (CSV with Date and Accurate Sentiments columns)
-2. Run all cells in the notebook
-3. Copy the saved file to `services/prediction-service/models/crypto_predictor_btcusdt.pt`
-4. Run `python -m app.ml.evaluate` and update the [model card](models/README.md)
+`walk_forward` downloads the candles from Binance, trains and tests on eight half-years in a row, and writes `eval/predictions.npz` and the model file. `report` writes [eval/report.md](eval/report.md) from these predictions, and a test fails when the two do not match. Update the [model card](models/README.md) afterwards. To test on newer data, move `UNTIL` and `PERIODS` in `training/data.py`.
 
 ### Running
 
@@ -155,7 +150,6 @@ The reference for all queues is [`docs/messaging.md`](../../docs/messaging.md).
 
 ## HTTP APIs it calls
 
-- `sentiment-service`: `GET /sentiments/symbol/{symbol}`
 - Binance spot REST API: hourly candles at startup and after a gap
 
 ## Response Format
@@ -166,21 +160,13 @@ The reference for all queues is [`docs/messaging.md`](../../docs/messaging.md).
 {
   "symbol": "BTCUSDT",
   "interval": "1h",
-  "current_price": 43250.50,
-  "predicted_price": 43450.25,
-  "price_change": 199.75,
-  "price_change_percent": 0.46,
-  "signal": "BUY",
-  "signal_color": "lightgreen",
-  "message": "Giá có xu hướng tăng nhẹ",
-  "sentiment": 0.25,
-  "timestamp": "2024-01-15T10:30:00Z",
-  "model_info": {
-    "window_size": 24,
-    "buffer_size": 199
-  }
+  "as_of": "2024-01-15T10:00:00Z",
+  "last_close": 43250.50,
+  "probability_up": 0.5132
 }
 ```
+
+`probability_up` is the chance that the next candle closes higher than `last_close`. `as_of` is the time when the last candle closed.
 
 ## Development
 

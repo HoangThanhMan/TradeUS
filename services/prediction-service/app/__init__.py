@@ -1,6 +1,6 @@
 """
 TradeUS Prediction Service
 
-A FastAPI-based service for real-time cryptocurrency price predictions
-using LSTM models with price and sentiment data.
+Market data from closed candles, and an experimental LSTM that says how likely the
+next hourly candle closes higher.
 """

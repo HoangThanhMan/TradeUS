@@ -1,0 +1,7 @@
+# Extra dependencies for training/walk_forward.py and tests/fixtures/generate_ta_reference.py.
+# The service itself does not need these at runtime.
+-r ../requirements.txt
+
+scikit-learn>=1.3.0
+pandas>=2.1.0
+ta>=0.11.0

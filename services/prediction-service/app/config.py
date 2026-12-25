@@ -52,9 +52,6 @@ class Settings(BaseSettings):
     default_symbol: str = "BTCUSDT"
     default_interval: str = "1h"
 
-    # Sentiment Service
-    sentiment_service_url: str = "http://localhost:8001"
-
     # Prediction Settings
     prediction_cache_ttl: int = 60  # seconds
     price_buffer_size: int = 200  # closed candles kept per symbol and interval

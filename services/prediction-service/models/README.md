@@ -1,48 +1,51 @@
-# Model card: hourly BTCUSDT LSTM
+# Model card: direction of the next BTCUSDT hour
 
-**Status: experimental. It does not call the direction of the next hour better than
-chance.** The chat agent does not use it, and the dashboard labels its output
-"Experimental" together with the measured accuracy.
+**Status: experimental. It is right slightly more often than a coin flip, and it is no
+basis for a trade.** The chat agent does not use it. The dashboard shows its probability
+with the label "Experimental" and the measured hit rate next to it.
 
 | | |
 |---|---|
-| File | `crypto_predictor_btcusdt.pt`: PyTorch weights, scaler parameters, feature list |
-| Predicts | Log return of the next closed one-hour candle of BTCUSDT |
-| Architecture | LSTM, 2 layers of 64 units, dropout 0.2, linear output: 51,777 parameters |
-| Input | The last 24 closed candles with 6 features: log return, log volume, news sentiment, RSI, MACD histogram, Bollinger Band width |
-| Trained on | 19,979 windows from November 2021 on: Binance USD-M futures candles and hourly news sentiment from [a CSV file](../../../notebook/bitcoin_sentiments_21_24.csv) |
-| Tested on | The next 4,995 hours, 17 February to 12 September 2024 |
-| Training | Squared error on the scaled return, Adam at 0.001, batches of 64, 10 epochs, in [`notebook/train_v3.ipynb`](../../../notebook/train_v3.ipynb) |
+| File | `crypto_predictor_btcusdt.pt`: PyTorch weights, scaling, correction factor, feature list, measured result |
+| Predicts | The chance that the next one-hour candle of BTCUSDT closes higher than the last one |
+| Architecture | LSTM, 2 layers of 64 units, dropout 0.2, one output: 51,521 parameters |
+| Input | The last 24 closed candles with 5 features: log return, log volume, RSI, MACD histogram relative to the price, Bollinger Band width |
+| Trained on | 56,295 hours of Binance spot candles, 2019-01-07 to 2025-10-11. The 6,258 hours after them, to 2026-06-29, decided when to stop |
+| Training | Cross-entropy on the direction, Adam at 0.001, batches of 64, stops after four epochs without improvement: [`training/walk_forward.py`](../training/walk_forward.py) |
 
 ## Results
 
-| | Direction correct | RMSE of the log return |
-|---|---|---|
-| **This model** | **49.1%** | 0.005883 |
-| This model behind the live service's inputs | 49.6% | 0.005882 |
-| Always "up" | 50.9% | – |
-| Always "no change" | – | 0.005874 |
+Share of hours in which the direction was right, with 95% intervals:
 
-Both baselines are better. Details: [`eval/report.md`](../eval/report.md), written by
-`python -m app.ml.evaluate`.
+| | 2023 to 2026 | 2025 and 2026 |
+|---|---:|---:|
+| **LSTM** | **53.4%** (52.9–53.8%) | **52.2%** (51.5–52.8%) |
+| Gradient boosting, same input | 53.3% (52.8–53.8%) | 52.1% (51.4–52.9%) |
+| Always "up" | 50.6% (50.1–51.0%) | 49.9% (49.2–50.6%) |
+
+These rows test the method: eight half-years in a row, each predicted by models that saw
+only the time before it. The file here is one of the models of the last half-year. On the
+4,248 hours after its training data it was right in 51.1% (49.6–52.5%), which alone cannot be told apart from a coin flip.
+Details: [`eval/report.md`](../eval/report.md).
 
 ## What it is good for
 
-Showing how a time-series model is served correctly: only finished candles, no
-prediction across a gap in the data, and live indicators that a test compares with
-the library used in training. It is no basis for a trading decision.
+Showing how a time-series model is tested and served: no test hour before the training
+hours, the same feature code in training and in the service, only finished candles, no
+prediction across a gap in the data, and a probability that is checked against what
+happened. It is no basis for a trading decision, because a normal trading fee is many
+times larger than what the model earns.
 
 ## Known problems
 
-- The scalers were fitted on all data before the split, so a little information about
-  the test period leaked into training. The model fails even with that help.
-- It was trained on futures volume and is served spot volume, which has another scale.
-- In training every hour has its own sentiment; live there is one current value for
-  the whole window.
-- One coin, one interval and one test period. Fees and slippage are ignored.
+- The hit rate changes with the year: 55.2% in 2023, 53.9% in 2024, 52.2% in 2025, 52.1% in 2026.
+- Gradient boosting on the same input is an equal. The LSTM stays because the service
+  already runs one; boosting would make PyTorch unnecessary.
+- One coin and one interval. It does not know the news.
+- Nothing measures its hit rate while it runs. A new test needs a new run of the script.
 
 ## Before training it again
 
-Fit the scalers on the training part only, use spot data, test on several periods in
-a row, and compare with a simple model on the same features. Ship it only if its
-direction accuracy is above always "up" in most of these periods.
+Keep the rule of the report: the model must beat always "up" in most half-years, and the
+lower end of its interval must be above the better constant answer. When a feature in
+`app/ml/indicators.py` changes, the old file no longer fits and must be trained again.
