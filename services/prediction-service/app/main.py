@@ -17,6 +17,7 @@ from app.config import settings
 from app.health import router as health_router
 from app.routes import prediction_router
 from app.ml.model_manager import model_manager
+from app.services.candle_backfill import backfill
 
 
 def setup_logging() -> None:
@@ -50,6 +51,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.warning("ML model not loaded - predictions will be unavailable")
     except Exception as e:
         logger.error(f"Failed to load ML model: {e}")
+
+    # Load candle history before the live stream starts
+    loaded = await backfill(settings.backfill_symbols_list)
+    logger.info(f"Backfilled candles: {loaded}")
 
     # Initialize RabbitMQ connection
     if settings.enable_rabbitmq:
@@ -113,12 +118,13 @@ def create_app() -> FastAPI:
         
         * **Real-time Predictions**: Get price predictions based on LSTM model
         * **Sentiment Integration**: Incorporates market sentiment analysis
-        * **Multiple Intervals**: Support for different time frames (1h, 4h, 1d)
+        * **One trained pair**: BTCUSDT on the 1h interval
         * **Trading Signals**: Provides buy/sell/hold signals with confidence
         
         ## Data Flow
         
-        1. Receives price data from collector-price service via RabbitMQ
+        1. Loads recent candles from Binance, then receives closed candles from
+           collector-price via RabbitMQ
         2. Receives sentiment data from sentiment-service via RabbitMQ
         3. Combines both to generate predictions
         4. Publishes predictions back to RabbitMQ for real-time updates

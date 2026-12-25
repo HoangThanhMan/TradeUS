@@ -14,7 +14,14 @@ from aio_pika import IncomingMessage, ExchangeType
 from app.config import settings
 from app.rabbitmq.connection import RabbitMQConnection
 from app.rabbitmq.schemas import EventType
+from app.ml.candle_buffer import (
+    MIN_CANDLES,
+    MODEL_INTERVAL,
+    candle_buffer,
+    parse_closed_candle,
+)
 from app.ml.model_manager import model_manager
+from app.services.candle_backfill import backfill
 
 logger = logging.getLogger(__name__)
 
@@ -152,49 +159,29 @@ class PredictionConsumer:
     
     async def _process_price_message(self, message: IncomingMessage) -> None:
         """
-        Process incoming price update message from collector-price.
-        Fetches sentiment from sentiment-service via HTTP API before prediction.
-        
-        Expected message format from collector-price (PriceMessage):
-        {
-            "symbol": "BTCUSDT",
-            "timestamp": 1234567890,
-            "open": 100000.0,
-            "high": 100500.0,
-            "low": 99500.0,
-            "close": 100200.0,
-            "volume": 1234.56,
-            "quoteVolume": 123456789.0,
-            "source": "binance-futures",
-            "streamType": "miniTicker"
-        }
+        Store a closed candle and, when enabled, publish a prediction.
+
+        The exchange carries every update of a candle plus one-second ticks;
+        parse_closed_candle drops all of those.
         """
         async with message.process():
             try:
-                data = json.loads(message.body.decode())
-                
-                symbol = data.get("symbol", "").upper()
-                if not symbol:
-                    logger.warning("Price message missing symbol")
+                parsed = parse_closed_candle(json.loads(message.body.decode()))
+                if parsed is None:
                     return
-                
-                # Extract price data - match PriceMessage format from collector-price
-                price_data = {
-                    "open": float(data.get("open", 0)),
-                    "high": float(data.get("high", 0)),
-                    "low": float(data.get("low", 0)),
-                    "close": float(data.get("close", 0)),
-                    "volume": float(data.get("volume", 0)),
-                    "timestamp": data.get("timestamp"),
-                }
-                
-                logger.debug(f"Received price for {symbol}: close={price_data['close']}")
-                
-                # Update model manager buffer
-                # Note: collector-price uses miniTicker which doesn't have interval, default to 1h
-                interval = data.get("interval", settings.default_interval)
-                model_manager.update_price_buffer(symbol, interval, price_data)
-                
+
+                symbol, interval, candle = parsed
+                if not candle_buffer.add(symbol, interval, candle):
+                    return
+
+                # A gap or a failed startup backfill leaves a short history.
+                # Reload it rather than wait days for it to grow back.
+                if (
+                    interval == MODEL_INTERVAL
+                    and len(candle_buffer.candles(symbol, interval)) < MIN_CANDLES
+                ):
+                    await backfill([symbol], interval)
+
                 # Only auto-predict if enabled in config
                 if settings.auto_predict and model_manager.can_predict(symbol, interval):
                     # Fetch sentiment from sentiment-service via HTTP API

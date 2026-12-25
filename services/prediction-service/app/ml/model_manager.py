@@ -7,7 +7,6 @@ Compatible with train_v3.ipynb notebook architecture.
 import logging
 import os
 from typing import Optional, Any
-from collections import deque
 from datetime import datetime
 
 import numpy as np
@@ -15,6 +14,7 @@ import torch
 import torch.nn as nn
 
 from app.config import settings
+from app.ml.candle_buffer import CandleBuffer, candle_buffer
 # TechnicalIndicatorCalculator now lives in its own torch-free module; it is
 # re-exported here so existing imports of it keep working.
 from app.ml.indicators import TechnicalIndicatorCalculator
@@ -103,11 +103,11 @@ class RobustScalerReconstructor:
 
 class ModelManager:
     """
-    Manages ML model lifecycle including loading, inference, and price buffer management.
+    Manages ML model lifecycle: loading and inference on the closed-candle buffer.
     Compatible with train_v3.ipynb notebook output.
     """
 
-    def __init__(self):
+    def __init__(self, buffer: CandleBuffer = candle_buffer):
         self.model: Optional[CryptoPredictor] = None
         self.scaler_X: Optional[RobustScalerReconstructor] = None
         self.scaler_y: Optional[RobustScalerReconstructor] = None
@@ -119,9 +119,8 @@ class ModelManager:
         self.extra_info: dict = {}
         self.is_loaded: bool = False
 
-        # Price buffer for each symbol
-        # Structure: {symbol: {interval: deque([{ohlcv data}])}}
-        self.price_buffers: dict[str, dict[str, deque]] = {}
+        # Closed candles per symbol and interval
+        self.buffer = buffer
 
         # Latest sentiment for each symbol
         self.sentiment_cache: dict[str, float] = {}
@@ -217,37 +216,6 @@ class ModelManager:
             logger.error(f"Failed to load model: {e}", exc_info=True)
             return False
 
-    def update_price_buffer(
-        self, symbol: str, interval: str, price_data: dict
-    ) -> None:
-        """
-        Update price buffer with new price data.
-
-        Args:
-            symbol: Trading symbol (e.g., 'BTCUSDT')
-            interval: Time interval (e.g., '1h')
-            price_data: Price data dict with open, high, low, close, volume
-        """
-        if symbol not in self.price_buffers:
-            self.price_buffers[symbol] = {}
-
-        if interval not in self.price_buffers[symbol]:
-            # Need extra buffer for technical indicator calculation
-            # At least 50 candles for proper indicator values
-            self.price_buffers[symbol][interval] = deque(
-                maxlen=max(settings.price_buffer_size, 100)
-            )
-
-        # Add timestamp if not present
-        if "timestamp" not in price_data:
-            price_data["timestamp"] = datetime.utcnow().isoformat()
-
-        self.price_buffers[symbol][interval].append(price_data)
-        logger.debug(
-            f"Price buffer updated for {symbol}/{interval}. "
-            f"Buffer size: {len(self.price_buffers[symbol][interval])}"
-        )
-
     def update_sentiment(self, symbol: str, sentiment: float) -> None:
         """
         Update sentiment cache for a symbol.
@@ -264,25 +232,8 @@ class ModelManager:
         return self.sentiment_cache.get(symbol, 0.0)
 
     def can_predict(self, symbol: str, interval: str) -> bool:
-        """
-        Check if we have enough data to make a prediction.
-        
-        Requires:
-        - Model loaded
-        - At least (window_size + 26) candles for indicators + window
-        """
-        if not self.is_loaded:
-            return False
-
-        if symbol not in self.price_buffers:
-            return False
-
-        if interval not in self.price_buffers[symbol]:
-            return False
-
-        # Need extra data for indicator calculation (26 for MACD slow period)
-        min_required = self.window_size + 26
-        return len(self.price_buffers[symbol][interval]) >= min_required
+        """Whether the model is loaded and the buffer holds enough history."""
+        return self.is_loaded and self.buffer.is_ready(symbol, interval)
 
     def predict(self, symbol: str, interval: str) -> Optional[dict[str, Any]]:
         """
@@ -303,8 +254,8 @@ class ModelManager:
             return None
 
         try:
-            # Get price buffer
-            buffer = list(self.price_buffers[symbol][interval])
+            # Unbroken run of closed candles, oldest first
+            buffer = self.buffer.candles(symbol, interval)
             
             # Get current sentiment
             sentiment = self.get_sentiment(symbol)
@@ -403,18 +354,7 @@ class ModelManager:
 
     def get_buffer_status(self) -> dict:
         """Get status of all price buffers."""
-        status = {}
-        min_required = self.window_size + 26
-        
-        for symbol, intervals in self.price_buffers.items():
-            status[symbol] = {}
-            for interval, buffer in intervals.items():
-                status[symbol][interval] = {
-                    "size": len(buffer),
-                    "required": min_required,
-                    "ready": len(buffer) >= min_required,
-                }
-        return status
+        return self.buffer.status()
 
 
 # Singleton instance

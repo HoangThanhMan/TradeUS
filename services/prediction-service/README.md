@@ -47,11 +47,11 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 
 ## Features
 
-- **Real-time Predictions**: Generates price predictions as new data arrives
-- **Sentiment Integration**: Combines price data with sentiment analysis
-- **Multiple Intervals**: Supports 1h, 4h, 1d time frames
-- **Trading Signals**: Provides BUY/SELL/HOLD signals with confidence levels
-- **Price Buffers**: Maintains sliding window of price data for predictions
+- **BTCUSDT 1h only**: The checkpoint was trained on this pair; any other pair or interval gets a 422
+- **Closed candles only**: Updates of an unfinished candle are dropped, and a gap in the history blocks predictions until it is refilled
+- **Backfill**: Loads the last 200 hourly candles from the Binance spot API at startup and after a gap
+- **Training-equivalent indicators**: RSI, MACD and Bollinger width are tested against the `ta` library used in training
+- **Experimental signal**: The model does not beat a majority-class baseline on direction; see [eval/report.md](eval/report.md)
 
 ## API Endpoints
 
@@ -61,11 +61,11 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 - `GET /health/live` - Liveness check
 
 ### Predictions
-- `GET /api/predictions/predict?symbol=BTCUSDT&interval=1h` - Get prediction
-- `GET /api/predictions/buffer-status` - Check data buffer status
-- `GET /api/predictions/model-info` - Get model information
-- `GET /api/predictions/symbols` - List available symbols
-- `POST /api/predictions/update-sentiment` - Manual sentiment update
+- `GET /predictions/predict?symbol=BTCUSDT&interval=1h` - Get prediction
+- `GET /predictions/buffer-status` - Check data buffer status
+- `GET /predictions/model-info` - Get model information
+- `GET /predictions/symbols` - List available symbols
+- `POST /predictions/update-sentiment` - Manual sentiment update
 
 ## Setup
 
@@ -179,7 +179,7 @@ docker run -p 8002:8002 --env-file .env tradeus/prediction-service
   "timestamp": "2024-01-15T10:30:00Z",
   "model_info": {
     "window_size": 24,
-    "buffer_size": 100
+    "buffer_size": 199
   }
 }
 ```

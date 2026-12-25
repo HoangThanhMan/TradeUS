@@ -32,9 +32,9 @@ jobs:
             lint: app/ml eval training tests/test_local_backend.py
             tests: tests
           - service: prediction-service
-            lint: app/ml/evaluate.py app/ml/indicators.py tests/test_indicators.py
+            lint: app/ml/candle_buffer.py app/ml/evaluate.py app/ml/indicators.py app/services/candle_backfill.py tests/fixtures tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py tests/test_prediction_flow.py
             # The other tests import the model, which needs torch.
-            tests: tests/test_indicators.py
+            tests: tests/test_candles.py tests/test_indicator_parity.py tests/test_indicators.py
     defaults:
       run:
         working-directory: services/${{ matrix.service }}

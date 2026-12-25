@@ -40,7 +40,7 @@ The system was designed to evolve through three architectural versions, scaling 
 - **Drawing Tools** — Trendlines, Fibonacci Retracement, geometric shapes
 
 ### 🤖 AI-Powered Tools
-- **Price Prediction** — LSTM-based ML model predicting next candle log return, with BUY/SELL/HOLD recommendation
+- **Price Prediction** — Experimental LSTM for the next BTCUSDT 1h log return, with a published [evaluation](services/prediction-service/eval/report.md) that shows no directional edge
 - **Sentiment Analysis** — News classified into Optimism, Greed, Excitement, Fear, Anger, Pessimism with a continuous sentiment score (-1 to +1). Gemini is the default backend; a local RoBERTa encoder can be swapped in with `SENTIMENT_BACKEND=local`
 - **AI Chatbot Assistant** — A tool-calling agent that answers market questions from live system data: it queries the prediction and sentiment services and retrieves real headlines from a vector index, then streams a grounded answer
 - **News Feed** — Aggregated news from Yahoo Finance, CryptoNews, Reddit with AI-generated summaries and per-article sentiment scores
@@ -361,7 +361,7 @@ Full write-up: [`training/report.md`](services/sentiment-service/training/report
 - Training: PyTorch + CUDA on Colab, Adam optimizer, MSE loss
 - Deployment: TorchScript (`.pt`) compiled model served via FastAPI microservice with zero-downtime model swapping
 
-**Measured, and it does not yet beat a coin flip.** On the notebook's own chronological test split (4,995 BTCUSDT 1h bars) the model calls direction correctly on **49.1%** of bars, against a 50.9% majority-class floor, and its RMSE on log returns (0.005883) does not improve on the zero-change baseline (0.005874). The harness also found a **100x scale mismatch** in `bb_width` between training and serving, now pinned by a unit test so it cannot be silently changed on one side only. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md).
+**Measured, and it does not yet beat a coin flip.** On the notebook's own chronological test split (4,995 BTCUSDT 1h bars) the model calls direction correctly on **49.1%** of bars, against a 50.9% majority-class floor, and its RMSE on log returns (0.005883) does not improve on the zero-change baseline (0.005874). The harness also scores the live serving path, which gives **49.6%**. An earlier version of the service fed the model unfinished candles and indicators on a different scale; a test now compares every live indicator with the `ta` library used in training. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md).
 
 ### 💬 Grounded Chat Agent (tool calling + retrieval)
 

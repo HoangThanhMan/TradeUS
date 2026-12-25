@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-08-18T15:29:48+00:00",
+  "generated_at": "2026-12-25T02:37:57+00:00",
   "model": {
     "path": "services/prediction-service/models/crypto_predictor_btcusdt.pt",
     "feature_cols": [
@@ -32,55 +32,67 @@
       "model": "Naive (0-change)",
       "rmse_log_return": 0.005874459717577918,
       "mae_log_return": 0.003808677798561549,
-      "rmse_price_usd": 367.43791199443126,
-      "mae_price_usd": 240.0068268253082,
+      "rmse_price_usd": 367.4379119944312,
+      "mae_price_usd": 240.00682682530802,
       "directional_accuracy": null
     },
     {
       "model": "Majority class",
       "rmse_log_return": 0.005874459717577918,
       "mae_log_return": 0.003808677798561549,
-      "rmse_price_usd": 367.43791199443126,
-      "mae_price_usd": 240.0068268253082,
+      "rmse_price_usd": 367.4379119944312,
+      "mae_price_usd": 240.00682682530802,
       "directional_accuracy": 0.5091091091091091
     },
     {
       "model": "Persistence",
       "rmse_log_return": 0.008396443790149163,
       "mae_log_return": 0.0056313123411209755,
-      "rmse_price_usd": 524.257937842267,
-      "mae_price_usd": 354.4783977734308,
+      "rmse_price_usd": 524.2579378422668,
+      "mae_price_usd": 354.47839777343063,
       "directional_accuracy": 0.4800800800800801
     },
     {
       "model": "LSTM (ours)",
-      "rmse_log_return": 0.0058829119398257895,
-      "mae_log_return": 0.003820253334906254,
-      "rmse_price_usd": 367.9494823108969,
-      "mae_price_usd": 240.72710175591104,
+      "rmse_log_return": 0.005882911939894462,
+      "mae_log_return": 0.0038202533352570986,
+      "rmse_price_usd": 367.9494823114138,
+      "mae_price_usd": 240.72710177734376,
       "directional_accuracy": 0.4906906906906907
     },
     {
-      "model": "LSTM (serving-path bb_width)",
-      "rmse_log_return": 0.005884309508211354,
-      "mae_log_return": 0.003821527336472849,
-      "rmse_price_usd": 368.01270064538505,
-      "mae_price_usd": 240.79906806432714,
-      "directional_accuracy": 0.4934934934934935
+      "model": "LSTM (live serving path)",
+      "rmse_log_return": 0.005881586590251731,
+      "mae_log_return": 0.003819841358732986,
+      "rmse_price_usd": 367.88027493288195,
+      "mae_price_usd": 240.70322648811035,
+      "directional_accuracy": 0.4960960960960961
     }
   ],
   "reproduction_check": {
     "available": true,
     "notebook_rmse_usd": 367.9495319864802,
-    "recomputed_rmse_usd": 367.9494823108969,
-    "abs_delta_usd": 4.967558334101341e-05,
+    "recomputed_rmse_usd": 367.9494823114138,
+    "abs_delta_usd": 4.967506640696229e-05,
     "matches": true
   },
   "serving_parity": {
-    "training_bb_width_sample": 4.269929885864258,
-    "serving_bb_width_sample": 0.04269930009963669,
-    "ratio_training_over_serving": 99.99999709364296,
-    "scales_match": false
+    "buffer_size": 199,
+    "features": {
+      "rsi": {
+        "max_abs_diff": 0.0018661212868664734,
+        "training_std": 12.211540676577764
+      },
+      "macd": {
+        "max_abs_diff": 0.003756053733468434,
+        "training_std": 124.56763726394806
+      },
+      "bb_width": {
+        "max_abs_diff": 7.354867364028905e-07,
+        "training_std": 2.4762387563336463
+      }
+    },
+    "matches": true
   },
   "verdict": {
     "summary": "The LSTM calls direction correctly on **49.1%** of test bars, which does **not** beat the majority-class floor (50.9%). On this data the model has no demonstrated directional edge \u2014 an honest negative result, and exactly what this harness exists to find.",
@@ -94,9 +106,11 @@
   },
   "caveats": [
     "The scalers come from the checkpoint, which fitted them on the full series before splitting (as the notebook did). That leaks test-window scale statistics into training. It flatters the numbers slightly and should be fixed on the next retrain.",
-    "Training windows end one bar before the bar whose return is predicted, while the live service builds its window right up to the latest candle. That one-bar offset is a second train/serve difference worth closing.",
+    "Training windows end one bar before the bar whose return is predicted, while the live service builds its window right up to the latest closed candle. The live serving path row includes that difference.",
+    "Training volume comes from Binance USD-M futures, while the live service reads the spot market, where volume is on a different scale. No row here measures that: every row uses futures volume.",
+    "Training gives each hour its own sentiment. The live service has one current value and repeats it over the whole window.",
     "Sentiment comes from a static 2021-2024 CSV, not from the live sentiment-service, so this says nothing about how the deployed sentiment feature behaves.",
     "Fees and slippage are ignored. Directional accuracy above the baseline is not the same thing as a profitable strategy."
   ],
-  "plot": null
+  "plot": "services/prediction-service/eval/pred_vs_actual.png"
 }

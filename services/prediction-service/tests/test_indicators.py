@@ -93,29 +93,18 @@ class TestBollingerWidth:
         """Fewer candles than the window returns the default."""
         assert Calc.calculate_bollinger_width(np.array([100.0, 101.0])) == 0.0
 
-    def test_returns_a_fraction_not_a_percentage(self):
-        """
-        Pins the known train/serve scale mismatch.
-
-        This function returns ``(upper - lower) / sma`` — a fraction — while the
-        model was trained on ``ta.BollingerBands.bollinger_wband()``, which is
-        the same quantity times 100. See
-        ``services/prediction-service/eval/report.md``.
-
-        The assertion documents current behaviour so the discrepancy cannot be
-        "fixed" on one side without this test failing and forcing the model to
-        be retrained or the serving path rescaled to match.
-        """
+    def test_is_a_percentage_like_the_training_data(self):
+        """The model was trained on ``bollinger_wband()``, a percentage."""
         rng = np.random.default_rng(2)
         closes = 100 + rng.normal(0, 2, 60)
 
-        width = Calc.calculate_bollinger_width(closes)
         sma = float(np.mean(closes[-20:]))
         std = float(np.std(closes[-20:]))
-        expected_fraction = (4 * std) / sma  # (sma+2s) - (sma-2s) = 4s
 
-        assert width == pytest.approx(expected_fraction)
-        assert width < 1.0, "still a fraction; the trained model expects x100"
+        # (sma + 2 std) - (sma - 2 std) = 4 std
+        assert Calc.calculate_bollinger_width(closes) == pytest.approx(
+            4 * std / sma * 100
+        )
 
 
 class TestFeatureMatrix:
