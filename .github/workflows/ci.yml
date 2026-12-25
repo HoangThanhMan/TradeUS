@@ -26,7 +26,7 @@ jobs:
         # services carries old findings; add paths here as they get fixed.
         include:
           - service: chat-agent-service
-            lint: app scripts tests
+            lint: app eval scripts tests
             tests: tests
           - service: sentiment-service
             lint: app/ml app/services/gemini_client.py app/services/pending_analysis.py eval scripts training tests/test_gemini_backend.py tests/test_local_backend.py
