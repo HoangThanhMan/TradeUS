@@ -98,8 +98,9 @@ of the 15 answers without a lookup contained made-up figures, such as a price
 change or an RSI, and none of the 65 answers with one. So the text is held back
 until data was read or the answer is complete. If it states a figure that is not
 in the data, nobody gets to see it and the model is asked again, this time with an
-obligation to call a tool. Most of these answers are short refusals, so little
-streaming is lost.
+obligation to call a tool. In the next evaluation (`v3_fresh`) this happened to
+three drafts, and all three questions were answered with real data instead. Most
+answers without a lookup are short refusals, so little streaming is lost.
 
 Titles and summaries are written by strangers. Characters that people cannot see
 are removed, summaries end after 300 characters, only `http(s)` links are
