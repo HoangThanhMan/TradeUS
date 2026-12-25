@@ -40,3 +40,10 @@ npm run dev --workspace=web                         # http://localhost:3000
 Without overrides the app expects the backend from `docker-compose.dev.yml`:
 REST straight to the gateway on `http://localhost:3001/api/v1`, WebSockets
 through nginx on `http://localhost`.
+
+## Check
+
+```bash
+npm test --workspace=web                            # the backtest engine
+(cd apps/web && npx tsc --noEmit)
+```

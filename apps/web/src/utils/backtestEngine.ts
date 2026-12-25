@@ -1,4 +1,4 @@
-// src/utils/backtestEngine.ts - OPTIMIZED: ONE-TIME 12s AI LOADING DELAY
+// src/utils/backtestEngine.ts
 import {
   BacktestConfig,
   BacktestResult,
@@ -9,7 +9,6 @@ import {
   SignalMarker,
   EquityPoint,
   StrategyCondition,
-  AIPrediction,
   IndicatorType,
 } from '../types/backtest.types';
 
@@ -44,8 +43,6 @@ export const RECOMMENDED_DEFAULTS = {
   },
   advancedOptions: {
     splitCapital: false,
-    useAIPrediction: false,
-    aiModelId: null,
   },
 };
 
@@ -56,87 +53,69 @@ export const RECOMMENDED_DEFAULTS = {
  */
 export class HistoricalDataFetcher {
   private static readonly BINANCE_API = 'https://api.binance.com/api/v3';
+  private static readonly PAGE_SIZE = 1000; // the most Binance returns at once
+  private static readonly MAX_CANDLES = 50_000;
 
+  /** Every candle of the period. Throws when Binance does not deliver them. */
   static async fetchHistoricalData(
     symbol: string,
     interval: string,
     startDate: string,
     endDate: string,
   ): Promise<CandleData[]> {
-    try {
-      console.log(
-        `📥 Fetching historical data for ${symbol} ${interval} from ${startDate} to ${endDate}`,
+    const startTime = this.parseDate(startDate);
+    const endTime = this.parseDate(endDate);
+
+    const expected =
+      Math.floor((endTime - startTime) / this.getIntervalMs(interval)) + 1;
+    if (expected > this.MAX_CANDLES) {
+      throw new Error(
+        `This period has ${expected.toLocaleString('en-US')} candles, and ` +
+          `${this.MAX_CANDLES.toLocaleString('en-US')} is the most a backtest takes. ` +
+          'Choose a longer interval or a shorter period.',
       );
-
-      const startTime = new Date(
-        startDate.split('/').reverse().join('-'),
-      ).getTime();
-      const endTime = new Date(
-        endDate.split('/').reverse().join('-'),
-      ).getTime();
-
-      const response = await fetch(
-        `${this.BINANCE_API}/klines?symbol=${symbol}&interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=1000`,
-      );
-
-      if (!response.ok) {
-        throw new Error(`Binance API error: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      const candles: CandleData[] = data.map((kline: any[]) => ({
-        time: kline[0],
-        open: parseFloat(kline[1]),
-        high: parseFloat(kline[2]),
-        low: parseFloat(kline[3]),
-        close: parseFloat(kline[4]),
-        volume: parseFloat(kline[5]),
-      }));
-
-      console.log(`✅ Fetched ${candles.length} candles from Binance`);
-      return candles;
-    } catch (error) {
-      console.error('❌ Failed to fetch historical data:', error);
-      return this.generateMockData(startDate, endDate, interval);
     }
-  }
-
-  private static generateMockData(
-    startDate: string,
-    endDate: string,
-    interval: string,
-  ): CandleData[] {
-    const start = new Date(startDate.split('/').reverse().join('-')).getTime();
-    const end = new Date(endDate.split('/').reverse().join('-')).getTime();
-    const intervalMs = this.getIntervalMs(interval);
 
     const candles: CandleData[] = [];
-    let currentTime = start;
-    let price = 30000 + Math.random() * 10000;
-
-    while (currentTime <= end) {
-      const change = (Math.random() - 0.48) * price * 0.02;
-      const open = price;
-      const close = price + change;
-      const high = Math.max(open, close) * (1 + Math.random() * 0.015);
-      const low = Math.min(open, close) * (1 - Math.random() * 0.015);
-
-      candles.push({
-        time: currentTime,
-        open,
-        high,
-        low,
-        close,
-        volume: 100 + Math.random() * 500,
-      });
-
-      price = close;
-      currentTime += intervalMs;
+    let from = startTime;
+    while (from <= endTime) {
+      const page = await this.fetchPage(symbol, interval, from, endTime);
+      candles.push(...page);
+      if (page.length < this.PAGE_SIZE) break;
+      from = page[page.length - 1].time + 1;
     }
 
-    console.log(`🎲 Generated ${candles.length} mock candles`);
+    console.log(`✅ Fetched ${candles.length} candles from Binance`);
     return candles;
+  }
+
+  private static async fetchPage(
+    symbol: string,
+    interval: string,
+    startTime: number,
+    endTime: number,
+  ): Promise<CandleData[]> {
+    const response = await fetch(
+      `${this.BINANCE_API}/klines?symbol=${symbol}&interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=${this.PAGE_SIZE}`,
+    );
+    if (!response.ok) {
+      throw new Error(`Binance did not deliver the prices (${response.status})`);
+    }
+
+    const data = await response.json();
+    return data.map((kline: any[]) => ({
+      time: kline[0],
+      open: parseFloat(kline[1]),
+      high: parseFloat(kline[2]),
+      low: parseFloat(kline[3]),
+      close: parseFloat(kline[4]),
+      volume: parseFloat(kline[5]),
+    }));
+  }
+
+  /** dd/mm/yyyy, as the form has it, at midnight UTC. */
+  private static parseDate(date: string): number {
+    return new Date(date.split('/').reverse().join('-')).getTime();
   }
 
   private static getIntervalMs(interval: string): number {
@@ -162,18 +141,16 @@ export class HistoricalDataFetcher {
 
 /**
  * ==========================================
- * BACKTEST ENGINE - OPTIMIZED AI LOADING
+ * BACKTEST ENGINE
  * ==========================================
  */
 export class BacktestEngine {
   private config: BacktestConfig;
   private candles: CandleData[];
   private trades: BacktestTrade[] = [];
-  private aiPredictions: AIPrediction[] = [];
   private equity: number;
   private currentPosition: BacktestTrade | null = null;
   private indicators: Map<string, number[]> = new Map();
-  private aiModelLoaded: boolean = false; // 🔥 NEW: Track if AI model is loaded
 
   constructor(config: BacktestConfig, candles: CandleData[]) {
     this.config = config;
@@ -203,48 +180,14 @@ export class BacktestEngine {
 
   async execute(): Promise<BacktestResult> {
     const startTime = Date.now();
-    this.aiPredictions = [];
 
     console.log(`📊 Backtesting ${this.candles.length} candles...`);
-
-    // 🔥 NEW: Load AI model ONCE at the beginning (12s delay)
-    if (this.config.advancedOptions.useAIPrediction) {
-      console.log('🤖 Loading AI prediction model...');
-      await new Promise((resolve) => setTimeout(resolve, 18000));
-      this.aiModelLoaded = true;
-      console.log('✅ AI model loaded and ready!');
-    }
 
     // Calculate required indicators
     this.calculateRequiredIndicators();
 
     for (let i = 50; i < this.candles.length; i++) {
       const candle = this.candles[i];
-      const hasEntrySignal = this.checkEntrySignal(i);
-
-      // Generate AI prediction at EVERY entry signal point
-      if (hasEntrySignal && this.config.advancedOptions.useAIPrediction) {
-        const aiPrediction = await this.getAIPrediction(candle.time, i, true);
-
-        if (aiPrediction) {
-          this.aiPredictions.push(aiPrediction);
-          console.log(
-            `🤖 AI Prediction at ${new Date(candle.time).toLocaleString()}:`,
-            {
-              direction: aiPrediction.direction,
-              confidence: (aiPrediction.confidence * 100).toFixed(1) + '%',
-              price: candle.close.toFixed(2),
-              predicted: aiPrediction.predictedPrice.toFixed(2),
-              change:
-                (
-                  ((aiPrediction.predictedPrice - candle.close) /
-                    candle.close) *
-                  100
-                ).toFixed(2) + '%',
-            },
-          );
-        }
-      }
 
       // Check exits
       if (this.currentPosition) {
@@ -261,7 +204,7 @@ export class BacktestEngine {
 
       // Check entry if not in position
       if (!this.currentPosition) {
-        await this.checkEntry(i, candle);
+        this.checkEntry(i, candle);
       }
     }
 
@@ -277,12 +220,10 @@ export class BacktestEngine {
     console.log(
       `📈 Total trades: ${this.trades.filter((t) => t.type === 'SELL').length}`,
     );
-    console.log(`🤖 Total AI predictions: ${this.aiPredictions.length}`);
 
     return {
       config: this.config,
       trades: this.trades,
-      aiPredictions: this.aiPredictions,
       summary: this.calculateSummary(),
       chartData: this.generateChartData(),
       executionTime,
@@ -291,385 +232,121 @@ export class BacktestEngine {
   }
 
   private checkEntrySignal(index: number): boolean {
-    const strategy = this.config.strategy;
+    const { type, templateId, conditions } = this.config.strategy;
 
-    if (strategy.type === 'template') {
-      return this.checkTemplateEntry(index);
+    if (type === 'template') {
+      switch (templateId) {
+        case 'ma_cross':
+          return this.checkMACrossEntry(index);
+        case 'bb_bounce':
+          return this.checkBBBounceEntry(index);
+        case 'rsi_oversold':
+          return this.checkRSIOversoldEntry(index);
+        case 'macd_cross':
+          return this.checkMACDCrossEntry(index);
+        case 'ema_trend':
+          return this.checkEMATrendEntry(index);
+      }
     }
 
-    if (strategy.conditions && strategy.conditions.length > 0) {
-      return this.evaluateConditions(strategy.conditions, index, 'BUY');
-    }
-
-    return false;
-  }
-
-  private checkTemplateEntry(index: number): boolean {
-    const templateId = this.config.strategy.templateId;
-
-    switch (templateId) {
-      case 'ma_cross':
-        return this.checkMACrossEntry(index);
-      case 'bb_bounce':
-        return this.checkBBBounceEntry(index);
-      case 'rsi_oversold':
-        return this.checkRSIOversoldEntry(index);
-      case 'macd_cross':
-        return this.checkMACDCrossEntry(index);
-      case 'ema_trend':
-        return this.checkEMATrendEntry(index);
-      case 'volume_breakout':
-        return this.checkVolumeBreakoutEntry(index);
-      default:
-        return false;
-    }
+    return !!conditions?.length && this.evaluateConditions(conditions, index);
   }
 
   private calculateRequiredIndicators(): void {
     const closes = this.candles.map((c) => c.close);
 
-    const requiredIndicators = new Set<string>();
-
-    const conditions = this.config.strategy.conditions || [];
-
-    conditions.forEach((condition) => {
-      if (this.isCalculatableIndicator(condition.indicator1)) {
-        const key = this.getIndicatorKey(
-          condition.indicator1,
-          condition.indicator1Params,
-        );
-        requiredIndicators.add(key);
-      }
-
-      if (
-        typeof condition.indicator2 === 'string' &&
-        this.isCalculatableIndicator(condition.indicator2)
-      ) {
-        const key = this.getIndicatorKey(
+    for (const condition of this.config.strategy.conditions ?? []) {
+      this.calculateIndicator(
+        condition.indicator1,
+        condition.indicator1Params,
+        closes,
+      );
+      if (typeof condition.indicator2 === 'string') {
+        this.calculateIndicator(
           condition.indicator2,
           condition.indicator2Params,
+          closes,
         );
-        requiredIndicators.add(key);
       }
-    });
-
-    if (this.config.advancedOptions.useAIPrediction) {
-      requiredIndicators.add('RSI_14');
-      requiredIndicators.add('SMA_20');
-      requiredIndicators.add('SMA_50');
-      requiredIndicators.add('BB_Middle_20');
-    }
-
-    console.log('📊 Required indicators:', Array.from(requiredIndicators));
-
-    requiredIndicators.forEach((key) => {
-      const [indicator, ...paramParts] = key.split('_');
-      const param = paramParts.length > 0 ? parseInt(paramParts[0]) : undefined;
-
-      switch (indicator) {
-        case 'SMA':
-          if (param) {
-            this.indicators.set(key, this.calculateSMA(closes, param));
-          }
-          break;
-        case 'EMA':
-          if (param) {
-            this.indicators.set(key, this.calculateEMA(closes, param));
-          }
-          break;
-        case 'RSI':
-          if (param) {
-            this.indicators.set(key, this.calculateRSI(closes, param));
-          }
-          break;
-        case 'MACD':
-          const macd = this.calculateMACD(closes);
-          this.indicators.set('MACD', macd.macd);
-          break;
-        case 'MACD_Signal':
-          if (!this.indicators.has('MACD')) {
-            const macd = this.calculateMACD(closes);
-            this.indicators.set('MACD', macd.macd);
-            this.indicators.set('MACD_Signal', macd.signal);
-          } else {
-            const macd = this.calculateMACD(closes);
-            this.indicators.set('MACD_Signal', macd.signal);
-          }
-          break;
-        case 'BB':
-          if (param) {
-            const bb = this.calculateBollingerBands(closes, param, 2);
-            this.indicators.set(`BB_Upper_${param}`, bb.upper);
-            this.indicators.set(`BB_Middle_${param}`, bb.middle);
-            this.indicators.set(`BB_Lower_${param}`, bb.lower);
-          }
-          break;
-      }
-    });
-
-    console.log(`✅ Calculated ${this.indicators.size} indicator series`);
-  }
-
-  private isCalculatableIndicator(indicator: IndicatorType): boolean {
-    return (
-      indicator === 'SMA' ||
-      indicator === 'EMA' ||
-      indicator === 'RSI' ||
-      indicator === 'MACD' ||
-      indicator === 'MACD_Signal' ||
-      indicator === 'BB_Upper' ||
-      indicator === 'BB_Middle' ||
-      indicator === 'BB_Lower'
-    );
-  }
-
-  private getIndicatorKey(indicator: IndicatorType, params?: number[]): string {
-    if (!params || params.length === 0) {
-      return indicator;
-    }
-    return `${indicator}_${params[0]}`;
-  }
-
-  private async checkEntry(index: number, candle: CandleData): Promise<void> {
-    const strategy = this.config.strategy;
-
-    if (strategy.type === 'template') {
-      let signalMet = false;
-
-      switch (strategy.templateId) {
-        case 'ma_cross':
-          signalMet = this.checkMACrossEntry(index);
-          break;
-        case 'bb_bounce':
-          signalMet = this.checkBBBounceEntry(index);
-          break;
-        case 'rsi_oversold':
-          signalMet = this.checkRSIOversoldEntry(index);
-          break;
-        case 'macd_cross':
-          signalMet = this.checkMACDCrossEntry(index);
-          break;
-        case 'ema_trend':
-          signalMet = this.checkEMATrendEntry(index);
-          break;
-        case 'volume_breakout':
-          signalMet = this.checkVolumeBreakoutEntry(index);
-          break;
-        default:
-          return;
-      }
-
-      if (!signalMet) return;
-
-      if (this.config.advancedOptions.useAIPrediction) {
-        const aiPrediction = this.aiPredictions.find(
-          (p) => Math.abs(p.timestamp - candle.time) < 60000,
+      const period = condition.indicator2Params?.[0];
+      if (this.comparesVolumes(condition) && period) {
+        const volumes = this.candles.map((c) => c.volume);
+        this.indicators.set(
+          `Volume_SMA_${period}`,
+          this.calculateSMA(volumes, period),
         );
-
-        if (aiPrediction && aiPrediction.direction === 'DOWN') {
-          console.log(
-            `🚫 AI BLOCKED entry at index ${index} - Prediction: DOWN (confidence: ${(aiPrediction.confidence * 100).toFixed(1)}%)`,
-          );
-          return;
-        }
-
-        if (aiPrediction) {
-          console.log(
-            `✅ AI APPROVED entry at index ${index} - Prediction: ${aiPrediction.direction} (confidence: ${(aiPrediction.confidence * 100).toFixed(1)}%)`,
-          );
-        }
       }
-
-      this.enterPosition(index, candle, `${strategy.name} Signal`);
-      return;
     }
 
-    if (!strategy.conditions || strategy.conditions.length === 0) {
-      return;
-    }
+    console.log('📊 Indicators:', Array.from(this.indicators.keys()));
+  }
 
-    const signalMet = this.evaluateConditions(
-      strategy.conditions,
+  /** "Volume above SMA" means the average volume, not the average price. */
+  private comparesVolumes(condition: StrategyCondition): boolean {
+    return condition.indicator1 === 'Volume' && condition.indicator2 === 'SMA';
+  }
+
+  private calculateIndicator(
+    indicator: IndicatorType,
+    params: number[] | undefined,
+    closes: number[],
+  ): void {
+    const period = params?.[0];
+
+    switch (indicator) {
+      case 'SMA':
+        if (period) {
+          this.indicators.set(`SMA_${period}`, this.calculateSMA(closes, period));
+        }
+        break;
+      case 'EMA':
+        if (period) {
+          this.indicators.set(`EMA_${period}`, this.calculateEMA(closes, period));
+        }
+        break;
+      case 'RSI':
+        if (period) {
+          this.indicators.set(`RSI_${period}`, this.calculateRSI(closes, period));
+        }
+        break;
+      case 'MACD':
+      case 'MACD_Signal': {
+        const { macd, signal } = this.calculateMACD(closes);
+        this.indicators.set('MACD', macd);
+        this.indicators.set('MACD_Signal', signal);
+        break;
+      }
+      case 'BB_Upper':
+      case 'BB_Middle':
+      case 'BB_Lower':
+        if (period) {
+          const bands = this.calculateBollingerBands(closes, period, 2);
+          this.indicators.set(`BB_Upper_${period}`, bands.upper);
+          this.indicators.set(`BB_Middle_${period}`, bands.middle);
+          this.indicators.set(`BB_Lower_${period}`, bands.lower);
+        }
+        break;
+    }
+  }
+
+  private checkEntry(index: number, candle: CandleData): void {
+    if (!this.checkEntrySignal(index)) return;
+
+    const { type, name } = this.config.strategy;
+    this.enterPosition(
       index,
-      'BUY',
+      candle,
+      type === 'template' ? `${name} Signal` : 'Custom strategy conditions met',
     );
-    if (!signalMet) return;
-
-    if (this.config.advancedOptions.useAIPrediction) {
-      const aiPrediction = this.aiPredictions.find(
-        (p) => Math.abs(p.timestamp - candle.time) < 60000,
-      );
-
-      if (aiPrediction && aiPrediction.direction === 'DOWN') {
-        console.log(`🚫 AI BLOCKED entry - Prediction: DOWN`);
-        return;
-      }
-    }
-
-    this.enterPosition(index, candle, 'Custom strategy conditions met');
-  }
-
-  /**
-   * 🔥 OPTIMIZED: AI PREDICTION - NO DELAY (model already loaded)
-   */
-  private async getAIPrediction(
-    timestamp: number,
-    currentIndex: number,
-    isEntrySignal: boolean,
-  ): Promise<AIPrediction | null> {
-    if (!isEntrySignal || !this.config.advancedOptions.useAIPrediction) {
-      return null;
-    }
-
-    if (currentIndex < 50) return null;
-
-    // 🔥 NO DELAY - Model is already loaded!
-    const candle = this.candles[currentIndex];
-
-    let score = 50;
-    let confidence = 0.5;
-    let confidenceFactors = 0;
-
-    // 1. RSI analysis
-    const rsi = this.indicators.get('RSI_14');
-    if (rsi) {
-      const currRSI = rsi[currentIndex];
-      if (!isNaN(currRSI)) {
-        confidenceFactors++;
-        if (currRSI < 30) {
-          score += 20;
-          confidence += 0.12 + Math.random() * 0.08;
-        } else if (currRSI < 40) {
-          score += 10;
-          confidence += 0.06 + Math.random() * 0.06;
-        } else if (currRSI > 70) {
-          score -= 20;
-          confidence += 0.12 + Math.random() * 0.08;
-        } else if (currRSI > 60) {
-          score -= 10;
-          confidence += 0.06 + Math.random() * 0.06;
-        } else {
-          confidence += 0.02 + Math.random() * 0.03;
-        }
-      }
-    }
-
-    // 2. MA Trend analysis
-    const sma20 = this.indicators.get('SMA_20');
-    const sma50 = this.indicators.get('SMA_50');
-    if (sma20 && sma50) {
-      const currSMA20 = sma20[currentIndex];
-      const currSMA50 = sma50[currentIndex];
-      if (!isNaN(currSMA20) && !isNaN(currSMA50)) {
-        confidenceFactors++;
-        const maDiff = Math.abs(currSMA20 - currSMA50) / currSMA50;
-
-        if (currSMA20 > currSMA50) {
-          score += 15;
-          confidence +=
-            0.08 + Math.min(maDiff * 100, 0.12) + Math.random() * 0.05;
-        } else {
-          score -= 15;
-          confidence +=
-            0.08 + Math.min(maDiff * 100, 0.12) + Math.random() * 0.05;
-        }
-      }
-    }
-
-    // 3. Price position in BB
-    const bbMiddle = this.indicators.get('BB_Middle_20');
-    if (bbMiddle) {
-      const currBBMiddle = bbMiddle[currentIndex];
-      if (!isNaN(currBBMiddle)) {
-        confidenceFactors++;
-        const priceDiff = Math.abs(candle.close - currBBMiddle) / currBBMiddle;
-
-        if (candle.close > currBBMiddle) {
-          score += 8;
-        } else {
-          score -= 8;
-        }
-        confidence +=
-          0.03 + Math.min(priceDiff * 50, 0.07) + Math.random() * 0.03;
-      }
-    }
-
-    // 4. Volume confirmation
-    if (currentIndex > 20) {
-      const avgVolume =
-        this.candles
-          .slice(currentIndex - 20, currentIndex)
-          .reduce((sum, c) => sum + c.volume, 0) / 20;
-
-      if (candle.volume > avgVolume * 1.5) {
-        score += 7;
-        confidence += 0.06 + Math.random() * 0.04;
-        confidenceFactors++;
-      } else if (candle.volume > avgVolume * 1.2) {
-        score += 5;
-        confidence += 0.03 + Math.random() * 0.03;
-        confidenceFactors++;
-      } else if (candle.volume < avgVolume * 0.8) {
-        confidence -= 0.02 + Math.random() * 0.03;
-      }
-    }
-
-    const noise = (Math.random() - 0.5) * 15;
-    score += noise;
-
-    let direction: 'UP' | 'DOWN' | 'NEUTRAL';
-
-    if (score >= 62) {
-      direction = 'UP';
-    } else if (score <= 38) {
-      direction = 'DOWN';
-    } else {
-      direction = 'NEUTRAL';
-    }
-
-    const factorBonus = confidenceFactors * 0.02;
-    confidence += factorBonus;
-
-    if (direction === 'NEUTRAL') {
-      confidence *= 0.75;
-    }
-
-    confidence = Math.max(0.25, Math.min(0.92, confidence));
-
-    let predictedPrice = candle.close;
-
-    if (direction === 'UP') {
-      const strength = (score - 62) / 38;
-      const baseChange = 0.01 + strength * 0.03;
-      const randomFactor = (Math.random() - 0.3) * 0.015;
-      predictedPrice = candle.close * (1 + baseChange + randomFactor);
-    } else if (direction === 'DOWN') {
-      const strength = (38 - score) / 38;
-      const baseChange = -(0.01 + strength * 0.03);
-      const randomFactor = (Math.random() - 0.7) * 0.015;
-      predictedPrice = candle.close * (1 + baseChange + randomFactor);
-    } else {
-      const tinyChange = (Math.random() - 0.5) * 0.01;
-      predictedPrice = candle.close * (1 + tinyChange);
-    }
-
-    return {
-      timestamp,
-      symbol: this.config.symbol,
-      predictedPrice,
-      direction,
-      confidence,
-      modelId: 'ai_v1',
-    };
   }
 
   private checkStrategyExitSignal(index: number): boolean {
     if (!this.currentPosition || index < 1) return false;
 
-    const strategy = this.config.strategy;
+    const { type, templateId, conditions } = this.config.strategy;
 
-    if (strategy.type === 'template') {
-      switch (strategy.templateId) {
+    if (type === 'template') {
+      switch (templateId) {
         case 'ma_cross':
           return this.checkMACrossExit(index);
         case 'bb_bounce':
@@ -680,16 +357,10 @@ export class BacktestEngine {
           return this.checkMACDCrossExit(index);
         case 'ema_trend':
           return this.checkEMATrendExit(index);
-        default:
-          return false;
       }
     }
 
-    if (strategy.conditions && strategy.conditions.length > 0) {
-      return this.evaluateExitConditions(strategy.conditions, index);
-    }
-
-    return false;
+    return !!conditions?.length && this.evaluateExitConditions(conditions, index);
   }
 
   private checkExitIntrabar(index: number, candle: CandleData): void {
@@ -826,10 +497,6 @@ export class BacktestEngine {
     return inUptrend && priceCrossedUp;
   }
 
-  private checkVolumeBreakoutEntry(index: number): boolean {
-    return false;
-  }
-
   private checkMACrossExit(index: number): boolean {
     const params = this.config.strategy.conditions?.[0];
     const fastPeriod = params?.indicator1Params?.[0] || 10;
@@ -930,7 +597,7 @@ export class BacktestEngine {
     reason: string,
   ): void {
     const amountToInvest = this.config.advancedOptions.splitCapital
-      ? this.equity / 2
+      ? this.equity / (this.config.advancedOptions.splitParts ?? 2)
       : this.equity * 0.95;
 
     const trade: BacktestTrade = {
@@ -994,7 +661,6 @@ export class BacktestEngine {
   private evaluateConditions(
     conditions: StrategyCondition[],
     index: number,
-    tradeType: 'BUY' | 'SELL',
   ): boolean {
     if (index < 50) return false;
 
@@ -1067,33 +733,21 @@ export class BacktestEngine {
     condition: StrategyCondition,
     index: number,
   ): boolean {
-    const val1 = this.getIndicatorValue(
-      condition.indicator1,
-      condition.indicator1Params,
-      index,
-    );
-    const val2 =
+    const first = (at: number) =>
+      this.getIndicatorValue(condition.indicator1, condition.indicator1Params, at);
+    const second = (at: number) =>
       typeof condition.indicator2 === 'number'
         ? condition.indicator2
         : this.getIndicatorValue(
-            condition.indicator2,
+            this.comparesVolumes(condition) ? 'Volume_SMA' : condition.indicator2,
             condition.indicator2Params,
-            index,
+            at,
           );
 
-    const prevVal1 = this.getIndicatorValue(
-      condition.indicator1,
-      condition.indicator1Params,
-      index - 1,
-    );
-    const prevVal2 =
-      typeof condition.indicator2 === 'number'
-        ? condition.indicator2
-        : this.getIndicatorValue(
-            condition.indicator2,
-            condition.indicator2Params,
-            index - 1,
-          );
+    const val1 = first(index);
+    const val2 = second(index);
+    const prevVal1 = first(index - 1);
+    const prevVal2 = second(index - 1);
 
     if (isNaN(val1) || isNaN(val2) || isNaN(prevVal1) || isNaN(prevVal2)) {
       return false;

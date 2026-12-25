@@ -47,9 +47,8 @@ The system was designed to evolve through three architectural versions, scaling 
 
 ### 🧪 Backtesting
 - Test strategies against historical OHLCV data from Binance
-- Pre-built strategy templates: Moving Average Crossover, Bollinger Bands Bounce, RSI Overbought/Oversold, MACD Cross, Volume Breakout
-- Custom strategy builder with multi-condition logic (SMA, EMA, Price, RSI, MACD, Bollinger Bands, Keltner Channel, candlestick patterns)
-- AI-assisted signal filtering integrated into backtest engine
+- 13 strategy templates, among them Moving Average Crossover, Bollinger Bands Bounce, RSI Overbought/Oversold, MACD Cross and Volume Breakout
+- Custom strategy builder with multi-condition logic (SMA, EMA, price, RSI, MACD, Bollinger Bands, volume)
 - Full trade history, win rate, P&L, and visual BUY/SELL/EXIT markers on chart
 
 ### 👤 User Management & VIP

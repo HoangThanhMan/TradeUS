@@ -1,16 +1,12 @@
-// app/backtest/components/BacktestResults.tsx - UPDATED AI LEGEND
+// app/backtest/components/BacktestResults.tsx
 'use client';
 
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import {
-  BacktestResult,
-  AIPrediction,
-} from '../../../src/types/backtest.types';
+import React, { useRef, useState, useCallback } from 'react';
+import { BacktestResult } from '../../../src/types/backtest.types';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { KLineChart } from '../../../src/components/chart-tools/KLineChart';
 import { BacktestArrowLayer } from './BacktestArrowLayer';
 import { BacktestIndicatorLayer } from './BacktestIndicatorLayer';
-import { BacktestAILayer } from './BacktestAILayer';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -26,9 +22,6 @@ export function BacktestResults({ result, isLoading }: Props) {
   const chartInstanceRef = useRef<any>(null);
   const [volPaneId, setVolPaneId] = useState<string | null>(null);
   const [chartReady, setChartReady] = useState(false);
-  const [showAIPredictions, setShowAIPredictions] = useState(
-    result?.config.advancedOptions.useAIPrediction || false,
-  );
 
   const handleChartRef = useCallback((chartInstance: any) => {
     if (chartInstance) {
@@ -44,32 +37,6 @@ export function BacktestResults({ result, isLoading }: Props) {
       setChartReady(true);
     }
   }, []);
-
-  const aiPredictions = React.useMemo(() => {
-    if (!result || !result.aiPredictions || result.aiPredictions.length === 0) {
-      console.log('⚠️ No AI predictions in result:', {
-        hasResult: !!result,
-        hasAIPredictions: !!result?.aiPredictions,
-        count: result?.aiPredictions?.length || 0,
-      });
-      return [];
-    }
-
-    // 🔥 Return ALL AI predictions without filtering
-    console.log('📊 Total AI predictions:', result.aiPredictions.length);
-    console.log('📋 Sample predictions:', result.aiPredictions.slice(0, 3));
-    return result.aiPredictions;
-  }, [result]);
-
-  useEffect(() => {
-    console.log('🔍 BacktestResults AI Debug:', {
-      useAIPrediction: result?.config.advancedOptions.useAIPrediction,
-      showAIPredictions,
-      hasResult: !!result,
-      aiPredictionsCount: aiPredictions.length,
-      chartReady,
-    });
-  }, [result, showAIPredictions, aiPredictions, chartReady]);
 
   if (isLoading) {
     return (
@@ -206,22 +173,6 @@ export function BacktestResults({ result, isLoading }: Props) {
           </div>
 
           <div className="flex items-center gap-4">
-            {result.config.advancedOptions.useAIPrediction && (
-              <button
-                onClick={() => setShowAIPredictions(!showAIPredictions)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-bold transition-all ${
-                  showAIPredictions
-                    ? 'bg-purple-50 border-purple-200 text-purple-700'
-                    : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
-                }`}
-              >
-                <div
-                  className={`w-3 h-3 rounded-full ${showAIPredictions ? 'bg-purple-500' : 'bg-gray-400'}`}
-                ></div>
-                <span>AI ({aiPredictions.length})</span>
-              </button>
-            )}
-
             <div className="flex items-center gap-2 bg-green-50 px-3 py-1.5 rounded-md border border-green-200">
               <div className="w-3 h-3 bg-green-500 rounded-full"></div>
               <span className="text-xs font-bold text-green-700">
@@ -261,15 +212,6 @@ export function BacktestResults({ result, isLoading }: Props) {
                 />
               )}
 
-              {chartReady && result.config.advancedOptions.useAIPrediction && (
-                <BacktestAILayer
-                  chartInstance={chartInstanceRef.current}
-                  aiPredictions={aiPredictions}
-                  candles={result.chartData.candles}
-                  showPredictions={showAIPredictions}
-                />
-              )}
-
               {chartReady && (
                 <BacktestArrowLayer
                   buySignals={buyArrows}
@@ -288,7 +230,7 @@ export function BacktestResults({ result, isLoading }: Props) {
             </div>
           )}
 
-          {/* 🔥 IMPROVED LEGEND WITH DETAILED AI EXPLANATION */}
+          {/* Legend */}
           <div className="absolute bottom-[-40] left-1/2 transform -translate-x-1/2 bg-white/95 px-4 py-2.5 rounded-lg shadow-lg z-[100] border border-gray-200">
             <div className="flex items-center gap-4 text-xs">
               {/* Trade Signal Legends */}
@@ -311,61 +253,6 @@ export function BacktestResults({ result, isLoading }: Props) {
                 <div className="w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-b-[8px] border-b-red-600"></div>
                 <span className="text-gray-700 font-semibold">SL</span>
               </div>
-
-              {/* 🔥 IMPROVED: AI Prediction Legend - Shows all types with detailed info */}
-              {result.config.advancedOptions.useAIPrediction &&
-                showAIPredictions && (
-                  <>
-                    <div className="border-l border-gray-300 h-4"></div>
-                    <div className="flex items-center gap-3">
-
-                      {/* UP Prediction */}
-                      <div className="flex flex-col items-center gap-0.5">
-                        <div className="w-6 h-6 rounded-full bg-green-500 border-2 border-white shadow flex items-center justify-center">
-                          <span className="text-white text-[9px] font-bold">
-                            U
-                          </span>
-                        </div>
-                        <span className="text-[8px] text-gray-700 font-semibold">
-                          UP
-                        </span>
-                        <span className="text-[7px] text-green-600">
-                          ✓ Entry
-                        </span>
-                      </div>
-
-                      {/* NEUTRAL Prediction */}
-                      <div className="flex flex-col items-center gap-0.5">
-                        <div className="w-6 h-6 rounded-full bg-gray-500 border-2 border-white shadow flex items-center justify-center">
-                          <span className="text-white text-[9px] font-bold">
-                            N
-                          </span>
-                        </div>
-                        <span className="text-[8px] text-gray-700 font-semibold">
-                          NEUTRAL
-                        </span>
-                        <span className="text-[7px] text-gray-600">
-                          ✓ Entry
-                        </span>
-                      </div>
-
-                      {/* DOWN Prediction */}
-                      <div className="flex flex-col items-center gap-0.5">
-                        <div className="w-6 h-6 rounded-full bg-red-500 border-2 border-white shadow flex items-center justify-center">
-                          <span className="text-white text-[9px] font-bold">
-                            D
-                          </span>
-                        </div>
-                        <span className="text-[8px] text-gray-700 font-semibold">
-                          DOWN
-                        </span>
-                        <span className="text-[7px] text-red-600">
-                          ✗ Blocked
-                        </span>
-                      </div>
-                    </div>
-                  </>
-                )}
 
               {/* Indicator Legends */}
               {legendIndicators.length > 0 && (
@@ -481,55 +368,6 @@ export function BacktestResults({ result, isLoading }: Props) {
                     </div>
                   </div>
                 </div>
-
-                {/* 🔥 NEW: AI Stats Section */}
-                {result.config.advancedOptions.useAIPrediction &&
-                  aiPredictions.length > 0 && (
-                    <div className="pt-3 border-t border-gray-200">
-                      <div className="text-xs font-semibold text-purple-700 mb-2">
-                        AI Prediction Stats:
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 text-[10px]">
-                        <div className="text-center">
-                          <div className="text-green-600 font-bold">
-                            {
-                              aiPredictions.filter((p) => p.direction === 'UP')
-                                .length
-                            }
-                          </div>
-                          <div className="text-gray-500">UP</div>
-                        </div>
-                        <div className="text-center">
-                          <div className="text-gray-600 font-bold">
-                            {
-                              aiPredictions.filter(
-                                (p) => p.direction === 'NEUTRAL',
-                              ).length
-                            }
-                          </div>
-                          <div className="text-gray-500">NEUTRAL</div>
-                        </div>
-                        <div className="text-center">
-                          <div className="text-red-600 font-bold">
-                            {
-                              aiPredictions.filter(
-                                (p) => p.direction === 'DOWN',
-                              ).length
-                            }
-                          </div>
-                          <div className="text-gray-500">DOWN</div>
-                        </div>
-                      </div>
-                      <div className="mt-2 text-[10px] text-gray-600 text-center">
-                        Blocked:{' '}
-                        {
-                          aiPredictions.filter((p) => p.direction === 'DOWN')
-                            .length
-                        }{' '}
-                        entries
-                      </div>
-                    </div>
-                  )}
               </div>
             </div>
 
@@ -566,15 +404,9 @@ export function BacktestResults({ result, isLoading }: Props) {
                   </thead>
                   <tbody>
                     {allTrades.map((trade, i) => {
-                      let relatedTrade = null;
-                      if (trade.type === 'SELL') {
-                        relatedTrade = result.trades.find(
-                          (t) =>
-                            t.type === 'BUY' &&
-                            t.timestamp < trade.timestamp &&
-                            t.id !== trade.id,
-                        );
-                      }
+                      // One position at a time: an exit closes the entry before it.
+                      const relatedTrade =
+                        trade.type === 'SELL' ? allTrades[i - 1] : null;
 
                       let badgeClass = '';
                       let badgeText = '';
