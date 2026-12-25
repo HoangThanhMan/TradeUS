@@ -73,7 +73,6 @@ describe('who may call what', () => {
     ['post', '/collect/yahoo'],
     ['post', '/collect/all'],
     ['post', '/collect/analyze-pending'],
-    ['post', '/predictions/update-sentiment?symbol=BTCUSDT&sentiment=-1'],
     ['get', '/subscriptions/symbol/BTCUSDT/subscribers'],
   ] as const)('keeps %s %s for admins', async (method, path) => {
     await call(UserRole.USER, method, path).expect(403);

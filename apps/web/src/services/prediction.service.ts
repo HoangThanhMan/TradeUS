@@ -34,21 +34,11 @@ const handleApiCall = async (apiCall: () => Promise<any>) => {
 export interface PredictionResponse {
   symbol: string;
   interval: string;
-  current_price: number;
-  predicted_price: number;
-  price_change: number;
-  price_change_percent: number;
-  predicted_log_return: number;
-  signal: string;
-  signal_color: string;
-  message: string;
-  sentiment: number;
-  timestamp: string;
-  model_info: {
-    window_size: number;
-    features: string[];
-    device: string;
-  };
+  /** When the newest closed candle ended, UTC */
+  as_of: string;
+  last_close: number;
+  /** That the next candle closes higher than last_close */
+  probability_up: number;
 }
 
 export interface BufferStatus {
@@ -68,16 +58,18 @@ export interface ModelInfo {
   loaded: boolean;
   window_size: number;
   feature_cols: string[];
-  device: string;
-  extra_info: {
-    rmse?: number;
-    [key: string]: unknown;
+  trained_until: string | null;
+  /** How often the model was right on hours after its training data */
+  evaluation: {
+    since?: string;
+    hours?: number;
+    accuracy?: number;
   };
 }
 
 export const predictionService = {
   /**
-   * Get price prediction for a symbol and interval
+   * How likely the next candle closes higher than the last one
    */
   getPrediction: async (
     symbol: string,

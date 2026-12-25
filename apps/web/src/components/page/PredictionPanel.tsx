@@ -10,14 +10,7 @@ import {
 } from '../../services/prediction.service';
 import type { PriceMessage } from '../../types/trading.types';
 import { Plus_Jakarta_Sans } from 'next/font/google';
-import {
-  IconBrain,
-  IconCircleFilled,
-  IconMinus,
-  IconRefresh,
-  IconTrendingDown,
-  IconTrendingUp,
-} from '@tabler/icons-react';
+import { IconBrain, IconCircleFilled, IconRefresh } from '@tabler/icons-react';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -94,42 +87,8 @@ export function PredictionPanel({
     }).format(price);
   };
 
-  const getSignalColor = (signal: string) => {
-    const s = signal.toLowerCase();
-
-    if (
-      s.includes('strong buy') ||
-      s.includes('bullish') ||
-      s.includes('buy')
-    ) {
-      return {
-        bg: 'bg-green-50',
-        text: 'text-green-600',
-        border: 'border-green-200',
-        icon: <IconTrendingUp size={16} />,
-      };
-    }
-
-    if (
-      s.includes('strong sell') ||
-      s.includes('bearish') ||
-      s.includes('sell')
-    ) {
-      return {
-        bg: 'bg-red-50',
-        text: 'text-red-600',
-        border: 'border-red-200',
-        icon: <IconTrendingDown size={16} />,
-      };
-    }
-
-    return {
-      bg: 'bg-gray-50',
-      text: 'text-gray-600',
-      border: 'border-gray-200',
-      icon: <IconMinus size={14} />,
-    };
-  };
+  const evaluation = modelInfo?.evaluation;
+  const chanceUp = Math.round((prediction?.probability_up ?? 0.5) * 1000) / 10;
 
   return (
     <div
@@ -167,10 +126,18 @@ export function PredictionPanel({
         </button>
       </div>
 
-      {/* Number from services/prediction-service/eval/report.md, live serving path */}
-      <p className="px-4 py-2 border-b border-gray-200 text-[11.5px] text-gray-600">
-        Directional accuracy 49.6% on held-out data, no better than chance.
-      </p>
+      {evaluation?.accuracy && evaluation.hours && evaluation.since && (
+        <p className="px-4 py-2 border-b border-gray-200 text-[11.5px] text-gray-600">
+          Right in {(evaluation.accuracy * 100).toFixed(1)}% of{' '}
+          {evaluation.hours.toLocaleString('en-US')} test hours since{' '}
+          {new Date(evaluation.since).toLocaleDateString('en-US', {
+            month: 'long',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })}
+          . A coin flip is right in 50%.
+        </p>
+      )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4">
@@ -198,7 +165,7 @@ export function PredictionPanel({
                 <div className="flex flex-col w-full">
                   <div className="flex w-full justify-between items-center">
                     <h4 className="font-semibold text-gray-900 text-[14px]">
-                      {symbol} Prediction
+                      {symbol}, next hour
                     </h4>{' '}
                     <div>
                       {' '}
@@ -235,130 +202,52 @@ export function PredictionPanel({
                     </span>
 
                     <span className="text-[12px] font-semibold">
-                      Last 1h close
+                      Closed at{' '}
+                      {new Date(prediction.as_of).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </span>
                   </div>
                   <span className="font-semibold text-gray-900">
-                    ${formatPrice(prediction.current_price)}
+                    ${formatPrice(prediction.last_close)}
                   </span>
                 </div>
 
-                {/* Predicted Price */}
-                <div
-                  className={`p-3 rounded-lg border ${
-                    prediction.price_change_percent < 0
-                      ? 'bg-red-50 border-red-200'
-                      : 'bg-green-50 border-green-200'
-                  }`}
-                >
-                  <div className="flex items-start justify-between">
-                    {/* Left: label + arrow */}
-                    <div className="flex flex-row items-center gap-1">
-                      <span className="text-[12px] font-semibold text-gray-500">
-                        Predicted next close
-                      </span>
-                      {prediction.price_change_percent < 0 ? (
-                        <IconTrendingDown
-                          size={14}
-                          className="mt-0.5 text-red-500"
-                        />
-                      ) : (
-                        <IconTrendingUp
-                          size={14}
-                          className="mt-0.5 text-green-500"
-                        />
-                      )}{' '}
-                    </div>
-                    {/* Right: price + % */}
-                    <div className="text-right">
-                      <span
-                        className={`text-lg font-bold leading-none ${
-                          prediction.price_change_percent < 0
-                            ? 'text-red-600'
-                            : 'text-green-600'
-                        }`}
-                      >
-                        ${formatPrice(prediction.predicted_price)}
-                      </span>
-
-                      <div
-                        className={`mt-0.5 text-[11px] ${
-                          prediction.price_change_percent < 0
-                            ? 'text-red-500'
-                            : 'text-green-500'
-                        }`}
-                      >
-                        {prediction.price_change_percent > 0 ? '+' : ''}
-                        {prediction.price_change_percent.toFixed(4)}% (
-                        {prediction.price_change > 0 ? '+' : ''}
-                        {prediction.price_change.toFixed(2)})
-                      </div>
-                    </div>{' '}
+                {/* The model's only output */}
+                <div className="p-3 rounded-lg border border-gray-200 bg-white">
+                  <p className="text-[12px] font-semibold text-gray-500">
+                    Chance that the next close is
+                  </p>
+                  <div className="mt-2 flex items-end justify-between text-[12px] text-gray-600">
+                    <span>
+                      higher{' '}
+                      <b className="text-lg leading-none text-gray-900">
+                        {chanceUp.toFixed(1)}%
+                      </b>
+                    </span>
+                    <span>
+                      <b className="text-lg leading-none text-gray-900">
+                        {(100 - chanceUp).toFixed(1)}%
+                      </b>{' '}
+                      lower
+                    </span>
+                  </div>
+                  <div className="mt-2 flex h-2 gap-0.5" aria-hidden="true">
+                    <div
+                      className="rounded-l bg-green-500"
+                      style={{ width: `${chanceUp}%` }}
+                    />
+                    <div className="flex-1 rounded-r bg-red-500" />
                   </div>
                 </div>
               </div>
 
-              {/* Signal */}
-              {(() => {
-                const colors = getSignalColor(prediction.signal);
-                return (
-                  <div
-                    className={`mt-2 py-2 px-4 rounded-lg ${colors.bg} border ${colors.border}
-    flex items-center justify-center gap-2`}
-                  >
-                    <span className={colors.text}>{colors.icon}</span>
-                    <span className={`font-semibold text-sm ${colors.text}`}>
-                      {prediction.signal}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              {/* Message */}
-              <p className="mt-3 text-xs text-gray-500 text-center">
-                {prediction.message}
+              <p className="mt-3 text-xs text-gray-500">
+                The next hour is mostly noise, so the chances stay close to
+                50%. This is no trading signal: in our tests, fees cost more
+                than the model earned.
               </p>
-            </div>
-
-            {/* Sentiment */}
-            <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-gray-500">
-                  Market Sentiment
-                </span>
-                <span
-                  className={`text-xs font-bold ${
-                    prediction.sentiment > 0.1
-                      ? 'text-green-600'
-                      : prediction.sentiment < -0.1
-                        ? 'text-red-600'
-                        : 'text-gray-600'
-                  }`}
-                >
-                  {prediction.sentiment > 0 ? '+' : ''}
-                  {(prediction.sentiment * 100).toFixed(1)}%
-                </span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2 relative">
-                <div className="absolute left-1/2 w-0.5 h-2 bg-gray-400" />
-                <div
-                  className={`absolute h-2 rounded-full transition-all duration-500 ${
-                    prediction.sentiment > 0 ? 'bg-green-500' : 'bg-red-500'
-                  }`}
-                  style={{
-                    left:
-                      prediction.sentiment >= 0
-                        ? '50%'
-                        : `${50 + prediction.sentiment * 50}%`,
-                    width: `${Math.abs(prediction.sentiment) * 50}%`,
-                  }}
-                />
-              </div>
-              <div className="flex justify-between text-[11px] text-gray-400 mt-1">
-                <span>Bearish</span>
-                <span>Neutral</span>
-                <span>Bullish</span>
-              </div>
             </div>
 
             {/* Model Info */}
@@ -384,19 +273,11 @@ export function PredictionPanel({
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Device</span>
-                      <span className="text-gray-700 font-medium uppercase">
-                        {modelInfo.device}
+                      <span className="text-gray-400">Trained until</span>
+                      <span className="text-gray-700 font-medium">
+                        {modelInfo.trained_until ?? '-'}
                       </span>
                     </div>
-                    {modelInfo.extra_info?.rmse && (
-                      <div className="flex justify-between">
-                        <span className="text-gray-400">RMSE</span>
-                        <span className="text-gray-700 font-medium">
-                          ${modelInfo.extra_info.rmse.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
                   </>
                 )}
                 <div className="flex justify-between">

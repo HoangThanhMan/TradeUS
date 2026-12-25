@@ -1,25 +1,14 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard, Public, Roles } from '@tradeus/auth-shared';
-import { UserRole } from '@tradeus/shared-types';
+import { JwtAuthGuard, Public } from '@tradeus/auth-shared';
 
 /**
  * Proxy controller for Prediction Service APIs
  * Routes: /predictions/*
  * 
  * Flow:
- * Frontend -> API Gateway -> Prediction Service
- * 
- * The Prediction Service internally:
- * 1. Receives price data from collector-price via RabbitMQ
- * 2. Fetches sentiment from sentiment-service via HTTP API
- * 3. Returns predictions via this API
+ * Frontend -> API Gateway -> Prediction Service, which gets its prices from
+ * collector-price via RabbitMQ
  */
 
 @Controller('predictions')
@@ -28,9 +17,9 @@ export class PredictionProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
   /**
-   * Get price prediction for a symbol and interval
-   * @param symbol Trading pair (e.g., BTCUSDT, ETHUSDT)
-   * @param interval Time interval (e.g., 1h, 4h, 1d)
+   * How likely the next candle closes higher than the last one
+   * @param symbol Trading pair; the model knows BTCUSDT only
+   * @param interval Time interval; the model knows 1h only
    */
   @Get('predict')
   async getPrediction(
@@ -75,23 +64,6 @@ export class PredictionProxyController {
     return this.proxyService.forward(ServiceName.PREDICTION, {
       method: 'GET',
       path: '/predictions/symbols',
-    });
-  }
-
-  /**
-   * Manually update sentiment for a symbol (for testing). Every user's prediction
-   * uses the value.
-   */
-  @Post('update-sentiment')
-  @Roles(UserRole.ADMIN)
-  async updateSentiment(
-    @Query('symbol') symbol: string,
-    @Query('sentiment') sentiment: number,
-  ) {
-    return this.proxyService.forward(ServiceName.PREDICTION, {
-      method: 'POST',
-      path: '/predictions/update-sentiment',
-      query: { symbol, sentiment },
     });
   }
 

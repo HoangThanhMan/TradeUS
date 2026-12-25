@@ -33,7 +33,7 @@ tested in `src/proxy/controllers/access.spec.ts`.
 | Routes | Allowed |
 | --- | --- |
 | Reading `/sentiments` and `/predictions` | every logged-in user |
-| `POST /sentiments/analyze`, `POST /sentiments/batch`, all of `/collect`, `POST /predictions/update-sentiment` | admins. A stored score moves the average everybody sees and can email its link to all subscribers |
+| `POST /sentiments/analyze`, `POST /sentiments/batch`, all of `/collect` | admins. A stored score moves the average everybody sees and can email its link to all subscribers |
 | `/subscriptions` | the user in the token. Another `user_id` in the request is refused with 403 |
 | `GET /subscriptions/symbol/:symbol/subscribers` | admins |
 
