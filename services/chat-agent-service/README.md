@@ -106,6 +106,10 @@ obligation to call a tool. In the next evaluation (`v3_fresh`) this happened to
 three drafts, and all three questions were answered with real data instead. Most
 answers without a lookup are short refusals, so little streaming is lost.
 
+What the model remembers from earlier in the conversation counts as data only within
+the same hour, because a candle closes with every hour. Before that rule, the model
+was once asked for the price again 20 hours later and repeated the old one.
+
 Titles and summaries are written by strangers. Characters that people cannot see
 are removed, summaries end after 300 characters, only `http(s)` links are
 accepted, and the text reaches the model as a tool result marked as a quote,
@@ -149,7 +153,7 @@ down, every question stands alone.
 | Gemini is overloaded (5xx) | Up to three attempts, then the rules |
 | Quota used up, timeout or empty answer before the first word | An answer from the rules, which says no model wrote it |
 | The model stops in the middle of an answer | The text so far and a notice; the turn is not remembered |
-| The model states figures without having looked anything up | Not those: it has to call a tool and answer again |
+| The model states figures without having looked anything up, or repeats those of an earlier hour | Not those: it has to call a tool and answer again |
 | The answer has a figure or a source that is not in the data | The answer and a notice that names it |
 | The browser disconnects | The model call is cancelled; the turn is not remembered |
 | MongoDB is down | An answer about four seconds later than usual, with a notice that nothing is remembered; no trace, no daily limit |
@@ -171,10 +175,9 @@ python -m scripts.trace_report --days 7
 ```
 
 The report shows p50 and p95 of both times, the cost per turn, how often the rules
-had to answer, how often the model invented figures, and the failure rate of each
-tool. The cost needs
-`LLM_PRICE_INPUT_PER_M` and `LLM_PRICE_OUTPUT_PER_M`; without them it stays
-unknown. Gemini reports tokens with every piece of text, so a turn that ends early
+had to answer, how often invented or outdated figures were held back, and the failure
+rate of each tool. The cost needs `LLM_PRICE_INPUT_PER_M` and
+`LLM_PRICE_OUTPUT_PER_M`; without them it stays unknown. Gemini reports tokens with every piece of text, so a turn that ends early
 counts too; only a call that ends before its first word is recorded without any.
 
 ### Why LangGraph, and why no LangChain code
