@@ -9,6 +9,7 @@ Alert dispatcher.
 import json
 import logging
 from datetime import datetime, timezone
+from html import escape
 
 import httpx
 from aio_pika import Message, DeliveryMode, ExchangeType
@@ -120,11 +121,15 @@ async def _publish_email_request(
         )
 
         sentiment_label = "TÍCH CỰC 📈" if sentiment > 0 else "TIÊU CỰC 📉"
-        link_html = f'<p><b>Bài báo gốc:</b> <a href="{link}">{link}</a></p>' if link else ""
+        # The article was written by a stranger: its text must not become markup
+        link_html = ""
+        if link.startswith(("https://", "http://")):
+            url = escape(link)
+            link_html = f'<p><b>Bài báo gốc:</b> <a href="{url}">{url}</a></p>'
         email_body = (
-            f"<h2>Cảnh báo {symbol}: {sentiment_label}</h2>"
-            f"<p><b>Tiêu đề:</b> {title}</p>"
-            f"<p><b>Phân tích:</b> {reason}</p>"
+            f"<h2>Cảnh báo {escape(symbol)}: {sentiment_label}</h2>"
+            f"<p><b>Tiêu đề:</b> {escape(title)}</p>"
+            f"<p><b>Phân tích:</b> {escape(reason)}</p>"
             f"<p><b>Điểm sentiment:</b> {sentiment:.2f}</p>"
             f"{link_html}"
             f"<hr><p><i>TradeUS Alert System</i></p>"

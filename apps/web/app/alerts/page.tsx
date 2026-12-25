@@ -345,7 +345,7 @@ function EmailNotificationRow({
           {n.subject || 'No subject'}
         </p>
         <p className="text-xs text-gray-500 mt-0.5">
-          To: {n.to} · {formatTime(n._timestamp)}
+          {formatTime(n._timestamp)}
         </p>
       </div>
     </div>
