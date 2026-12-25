@@ -87,7 +87,7 @@ class CollectorPriceService {
 
         // Publish to RabbitMQ
         const published = await this.pricePublisher.publish(priceMessage);
-        if (published) this.heartbeat.beat();
+        if (published) void this.heartbeat.beat();
 
         if (!published) {
           logger.warn(
@@ -129,7 +129,7 @@ class CollectorPriceService {
         };
 
         const published = await this.pricePublisher.publish(priceMessage);
-        if (published) this.heartbeat.beat();
+        if (published) void this.heartbeat.beat();
         if (!published) {
           logger.warn(
             { symbol: candle.symbol },
