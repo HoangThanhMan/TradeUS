@@ -5,8 +5,10 @@ Every answer costs model quota, so an anonymous or endless caller must be stoppe
 before the agent starts.
 """
 
+import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import mongomock
@@ -176,6 +178,18 @@ class TestLimits:
             limits.admit(f"user-{number}")
             clock.now += 1
         assert len(limits._by_user) <= 60
+
+    def test_requests_that_arrive_together_are_counted_one_by_one(self, clock):
+        """FastAPI checks the limits in a pool of threads."""
+        limits = Limits(per_user=5, overall=7, clock=clock)
+        usual_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            with ThreadPoolExecutor(8) as pool:
+                waits = list(pool.map(lambda n: limits.admit(f"user-{n % 200}"), range(4000)))
+        finally:
+            sys.setswitchinterval(usual_interval)
+        assert waits.count(0) == 200 * 5
 
 
 class TestDailyLimit:

@@ -32,7 +32,7 @@ class ChatRequest(BaseModel):
     """One message from the chat panel."""
 
     message: str = Field(..., min_length=1, max_length=4000)
-    symbol: str = "BTCUSDT"
+    symbol: str = Field("BTCUSDT", pattern=r"^[A-Za-z0-9/-]{1,20}$")  # goes into the prompt
     currentPrice: float | None = None  # noqa: N815 - the web app's casing
     conversationId: UUID | None = Field(  # noqa: N815
         default=None, description="Continues that conversation; without it nothing is remembered"

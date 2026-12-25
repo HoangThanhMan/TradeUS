@@ -6,6 +6,7 @@ embedded mode.
 """
 
 import asyncio
+import threading
 from datetime import datetime, timezone
 
 import pytest
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app import clock, ingest, tools
 from app.config import settings
+from app.health import readiness_check
 from app.ingest import NewsIndexer, ingest_once
 from app.main import app
 from app.qdrant_store import NewsChunk, build_client
@@ -167,6 +169,26 @@ class TestHealth:
         app.state.indexer = NewsIndexer(ingest_once, interval_seconds=300)
 
         assert health() == {"status": "starting", "last_success": None, "articles": 0}
+
+    def test_a_hanging_index_does_not_hold_up_the_chat(self, monkeypatch):
+        """Every answer streams through the same event loop."""
+        released, in_time = threading.Event(), []
+
+        class Hanging:
+            def collection_exists(self, _name):
+                in_time.append(released.wait(2))
+                return False
+
+        async def release_while_checking():
+            check = asyncio.create_task(readiness_check())
+            await asyncio.sleep(0.05)
+            released.set()
+            return await check
+
+        monkeypatch.setattr("app.health.qdrant", Hanging)
+
+        assert asyncio.run(release_while_checking())["qdrant"] == "empty"
+        assert in_time == [True]
 
     def test_can_be_switched_off(self, health):
         app.state.indexer = None
