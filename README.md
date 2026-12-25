@@ -39,7 +39,7 @@ A Next.js web app talks to NestJS gateways; the AI parts are Python services (Fa
 | Chat agent | Passes every rule-based check on 28 of 30 test questions; the first version passed 13 | [Report](services/chat-agent-service/eval/report.md) |
 | News search | Embedding search reaches a Recall@5 of 0.97 on 21 test queries. Keyword search, hybrid search and a reranker were tried and not better, so they were left out | [Report](services/chat-agent-service/eval/retrieval_report.md) |
 | News sentiment | Gemini agrees with 71% of 150 labels, a local RoBERTa model with 59%, keyword rules with 46%. The LoRA fine-tune of the local model scored lower than the original (54%) | [Report](services/sentiment-service/eval/report.md), [model card](services/sentiment-service/training/artifacts/lora_adapter/README.md) |
-| Price prediction | The LSTM calls 49.1% of hourly directions correctly; always guessing "up" gets 50.9%. It is marked experimental and the agent does not use it | [Report](services/prediction-service/eval/report.md), [model card](services/prediction-service/models/README.md) |
+| Price prediction | The LSTM calls the direction of the next hour right in 53.4% of 34,745 hours from 2023 to 2026; always guessing "up" gets 50.6%. Trading fees are larger than this edge, so it is marked experimental and the agent does not use it | [Report](services/prediction-service/eval/report.md), [model card](services/prediction-service/models/README.md) |
 | Live prices | Two gateways serve 10,000 clients with 100,000 updates a second at a p99 latency of 55–56 ms, on one laptop | [Measurements](#measured) |
 
 **The labels behind the first three rows are drafts written by a language model.** No person has checked them yet, so these numbers compare versions with each other; they are not accuracy against the truth.
@@ -56,7 +56,7 @@ A Next.js web app talks to NestJS gateways; the AI parts are Python services (Fa
 - **Drawing Tools** — Trendlines, Fibonacci Retracement, geometric shapes
 
 ### 🤖 AI-Powered Tools
-- **Price Prediction** — Experimental LSTM for the next BTCUSDT 1h log return, with a published [evaluation](services/prediction-service/eval/report.md) that shows no directional edge
+- **Price Prediction** — Experimental LSTM that gives the chance that the next BTCUSDT 1h candle closes higher, shown together with its [measured hit rate](services/prediction-service/eval/report.md)
 - **Sentiment Analysis** — News classified into Optimism, Greed, Excitement, Fear, Anger, Pessimism with a continuous sentiment score (-1 to +1). Gemini is the default backend; a local RoBERTa encoder can be swapped in with `SENTIMENT_BACKEND=local`
 - **AI Chat Assistant** — An agent that looks up prices, sentiment and news before it answers, cites its articles, remembers the conversation, and checks its own figures. [How it works](#the-chat-agent)
 - **MCP Server** — The agent's three tools for Claude Code, Claude Desktop and other MCP clients
@@ -136,7 +136,7 @@ The path was not straight. The version in between that added numbered sources pa
 |---|---|
 | LangGraph, but no LangChain code | The turn has branches, a loop and a memory that must survive a restart. The model is called through Google's SDK, because streaming, token counts and retries need fields of the raw response |
 | Embedding search only | A rule fixed in advance: something more complex must raise Recall@5 by 0.05. Neither hybrid search nor a reranker did |
-| No price forecast as a tool | The LSTM does not beat a coin flip, and an agent would present it with confidence |
+| No price forecast as a tool | The LSTM is right only slightly more often than a coin flip, and an agent would present it with confidence |
 | Rules score the answers, not a model | A score can be recomputed and explained, and costs nothing |
 | Checks warn after the answer instead of blocking it | Holding every answer back would give up streaming. Only answers without a lookup are held back, because that is where the model invents |
 | Agent and tools in one process, MCP only for others | A protocol in between would only add a hop |
@@ -420,14 +420,15 @@ Full comparison: [`eval/report.md`](services/sentiment-service/eval/report.md).
 **The fine-tune does not beat the checkpoint it started from**, so `base` is the default. The Gemini key was suspended when the training set was exported, and its 176 rows carry labels from the keyword rules: the student learned to imitate a rule that is worse than the model it was trained from. Training it again on Gemini labels is open. [Model card](services/sentiment-service/training/artifacts/lora_adapter/README.md); first write-up, on 50 articles: [`training/report.md`](services/sentiment-service/training/report.md).
 
 ### 📉 Price Prediction (LSTM)
-- Input features: OHLCV + technical indicators (RSI, MACD, Bollinger Bands) + sentiment score
-- Target: Log Return (stabilizes time series, avoids large absolute price swings)
-- Preprocessing: `RobustScaler` (IQR-based, resistant to pump/dump outliers)
-- Sliding window: 24 past candles → predict 1 future candle
-- Training: PyTorch, Adam optimizer, MSE loss, in [`notebook/train_v3.ipynb`](notebook/train_v3.ipynb)
+- Question: will the next BTCUSDT 1h candle close higher than the last one?
+- Input: the last 24 closed candles from Binance spot, as log return, log volume, RSI, MACD and Bollinger Band width
+- Training: PyTorch, cross-entropy on the direction, early stopping, in [`training/walk_forward.py`](services/prediction-service/training/walk_forward.py). The service computes its inputs with the same functions
+- Test: eight half-years in a row, each predicted by models that saw only the time before it
 - Serving: FastAPI loads the weights once at startup, keeps the last 200 closed candles, and refuses to predict across a gap in the data
 
-**Measured, and it does not beat a coin flip.** On the notebook's own chronological test split (4,995 BTCUSDT 1h bars) the model calls direction correctly on **49.1%** of bars, against a 50.9% majority-class floor, and its RMSE on log returns (0.005883) does not improve on the zero-change baseline (0.005874). The harness also scores the live serving path, which gives **49.6%**. An earlier version of the service fed the model unfinished candles and indicators on a different scale; a test now compares every live indicator with the `ta` library used in training. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md); summary: [model card](services/prediction-service/models/README.md).
+**Measured: slightly better than a coin flip, and not enough to trade on.** The LSTM is right in **53.4%** of 34,745 hours (95% interval 52.9–53.8%), always saying "up" in 50.6%. It was right in 55.2% of the hours in 2023 and in 52.1% in 2026. Gradient boosting reaches 53.3% with the same input, and a normal trading fee is many times larger than what the model earns.
+
+The first version had no edge at all. It learned how far the price moves instead of whether it rises, and its input missed the newest candle; the report shows what each mistake cost. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md); summary: [model card](services/prediction-service/models/README.md).
 
 ### 🐳 Docker Compose
 All services are containerized and declared in `docker-compose.dev.yml` with explicit network topology, port bindings, and dependency ordering. Services include infrastructure (MongoDB, Redis, RabbitMQ, Qdrant), data collection, AI/ML, backend, WebSocket cluster, and load balancer. `docker-compose.prod.yml` is the deployment variant.

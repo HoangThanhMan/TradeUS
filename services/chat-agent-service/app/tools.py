@@ -12,9 +12,9 @@ functions and a dispatch dict.
 | ``get_sentiment_summary`` | ``sentiment-service`` GET /sentiments/symbol/{s}/average |
 | ``search_news`` | Qdrant ``news_chunks`` top-k |
 
-The LSTM forecast is deliberately not a tool: it does not beat chance on held-out
-data (``services/prediction-service/eval/report.md``), so the agent must not
-present it to users.
+The LSTM forecast is deliberately not a tool: it is right only slightly more often
+than a coin flip (``services/prediction-service/eval/report.md``), so the agent must
+not present it to users.
 
 Every tool returns a JSON-serialisable dict and never raises: a failed tool must
 come back as ``{"error": ...}`` so the model can say "I couldn't get that"

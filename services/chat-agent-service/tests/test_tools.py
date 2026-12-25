@@ -361,7 +361,7 @@ class TestCallTool:
         assert "It is Friday, 25 December 2026, 07:00 UTC." in prompt
 
     def test_the_model_forecast_is_not_a_tool(self):
-        """The LSTM does not beat chance, so the agent must not quote it."""
+        """The LSTM barely beats a coin flip, so the agent must not quote it."""
         assert "get_prediction" not in tools.TOOL_REGISTRY
 
 
