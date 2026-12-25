@@ -1,6 +1,8 @@
 // Client of the chat assistant. The events are described in
 // services/chat-agent-service/app/agent.py; change both sides together.
 
+import { authService } from './auth.service';
+
 export interface ChatRequest {
   message: string;
   symbol: string;
@@ -17,12 +19,32 @@ export async function* streamChat(
   request: ChatRequest,
   signal: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
-  const response = await fetch('/api/chatbot', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-    signal,
-  });
+  const send = () =>
+    fetch('/api/chatbot', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionStorage.getItem('accessToken')}`,
+      },
+      body: JSON.stringify(request),
+      signal,
+    });
+
+  let response = await send();
+  if (response.status === 401) {
+    try {
+      await authService.refreshToken();
+    } catch {
+      authService.logout();
+      throw new Error('Session expired. Please login again.');
+    }
+    response = await send();
+  }
+  if (response.status === 429) {
+    const seconds = response.headers.get('Retry-After');
+    yield { notice: `That was too fast. Please ask again in ${seconds} seconds.` };
+    return;
+  }
   if (!response.ok || !response.body) {
     throw new Error(`The assistant answered with status ${response.status}`);
   }

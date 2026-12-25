@@ -55,6 +55,7 @@ class Turn:
     question: str
     symbol: str
     current_price: float | None
+    use_model: bool
     trace: AgentTrace
     deadline: float  # in event loop time
     answer: str = ""  # everything the user has been sent so far
@@ -69,6 +70,9 @@ def build_graph(
     llm: LLMClient | None, checkpointer: BaseCheckpointSaver | None = None
 ) -> CompiledStateGraph:
     """Compile the graph; without ``llm`` every question is answered by rules."""
+
+    def first_node(state: ChatState, runtime: Runtime[Turn]) -> Literal["model", "rules"]:
+        return "model" if llm and runtime.context.use_model else "rules"
 
     async def ask_model(
         state: ChatState, runtime: Runtime[Turn]
@@ -150,7 +154,7 @@ def build_graph(
     graph.add_node("tools", run_tools)
     graph.add_node("rules", use_rules)
     graph.add_node("remember", remember)
-    graph.add_edge(START, "model" if llm else "rules")
+    graph.add_conditional_edges(START, first_node)
     graph.add_edge("tools", "model")
     graph.add_edge("rules", "remember")
     graph.add_edge("remember", END)

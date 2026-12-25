@@ -8,6 +8,8 @@ conversation, and streams its answer while the model is still writing it.
 
 ```
 app/
+  auth.py          who is asking: the platform's access tokens
+  limits.py        questions per minute
   agent.py         runs one turn and yields its events
   graph.py         the LangGraph state machine
   llm.py           the only place that calls Gemini
@@ -59,6 +61,26 @@ the model can say what is missing instead of the request failing.
 `ChatbotPanel.tsx` reads this stream through `src/services/chatStream.ts`; change
 both sides together.
 
+### Access and limits
+
+Every request needs `Authorization: Bearer <access token>`, the token
+`user-service` signs at login. The service checks it itself (HS256 only, with an
+expiry), because the web app calls it without going through `api-gateway`. A
+conversation belongs to the user in the token: the same `conversationId` sent by
+somebody else is another conversation.
+
+| Limit | Default | Above it |
+|---|---|---|
+| `CHAT_RATE_PER_MINUTE`, per user | 5 | `429` with `Retry-After` |
+| `CHAT_GLOBAL_PER_MINUTE`, everybody together | 7 | An answer from the rules and a notice |
+
+The second limit exists because the free tier allows 15 model calls a minute and
+an answer needs about two. Both are counted in the memory of the process, which
+fits one replica; a second one would allow twice as much.
+
+`POST /chat/debug` returns the answer and its trace as JSON. It does not exist
+when `ENVIRONMENT=production`.
+
 ### Memory
 
 A request with a `conversationId` (UUID) continues that conversation. The graph
@@ -91,7 +113,7 @@ LangChain as its own dependency; nothing here imports it.)
 ```bash
 cd services/chat-agent-service
 pip install -r requirements.txt
-cp .env.example .env          # then set GEMINI_API_KEY
+cp .env.example .env          # then set GEMINI_API_KEY and check JWT_SECRET
 
 docker compose -f ../../docker-compose.dev.yml up -d mongodb qdrant
 python -m scripts.ingest_news

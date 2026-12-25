@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     port: int = 8006
     debug: bool = False
 
+    # Signs the access tokens; the same value as in user-service and api-gateway.
+    jwt_secret: str = ""
+
+    # Questions a minute: for one user, and answers of the model for all of them
+    # together. More than that are answered by rules.
+    chat_rate_per_minute: int = 5
+    chat_global_per_minute: int = 7
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

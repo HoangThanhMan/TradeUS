@@ -6,6 +6,9 @@ pydantic-settings>=2.1.0
 python-dotenv>=1.0.0
 httpx>=0.26.0
 
+# Login tokens of user-service
+PyJWT==2.15.1
+
 # MongoDB: the collected articles and the conversations
 pymongo>=4.6.0
 

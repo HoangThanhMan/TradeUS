@@ -1,16 +1,34 @@
-"""Stand-ins for the language model and the data, shared by the tests."""
+"""Stand-ins for the language model, the data and the login, shared by the tests."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+import jwt
 from google.genai import types
 
 from app.llm import Final, TextDelta, Usage
 from eval.world import FrozenWorld
 
 USAGE = Usage(prompt=100, output=20, thoughts=0, cached=0)
+JWT_SECRET = "a-test-secret-of-at-least-32-bytes"
+
+
+def bearer(
+    user: str = "user-1", *, secret: str = JWT_SECRET, algorithm: str = "HS256", **claims: Any
+) -> dict[str, str]:
+    """The login header the web app sends; a claim set to None is left out."""
+    payload = {
+        "userId": user,
+        "email": "user@example.com",
+        "role": "user",
+        "exp": time.time() + 900,
+        **claims,
+    }
+    payload = {name: value for name, value in payload.items() if value is not None}
+    return {"Authorization": f"Bearer {jwt.encode(payload, secret, algorithm=algorithm)}"}
 
 
 @dataclass
