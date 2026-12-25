@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import tools  # noqa: E402
 from app.agent import (  # noqa: E402
+    SYSTEM_PROMPT,
     AgentTrace,
     answer,
     plan_tools,
@@ -79,54 +80,54 @@ class TestSymbolNormalisation:
         assert normalise_symbol(raw) == expected
 
 
-class TestGetPrediction:
-    """The prediction tool must summarise success and survive failure."""
+SNAPSHOT = {
+    "symbol": "ETHUSDT",
+    "interval": "1h",
+    "as_of": "2026-12-25T09:00:00Z",
+    "last_close": 2000.0,
+    "change_24h_pct": -1.25,
+    "high_24h": 2050.0,
+    "low_24h": 1980.0,
+    "rsi_14": 44.1,
+    "volatility_24h_pct": 0.62,
+    "candles": 199,
+}
 
-    def test_returns_the_fields_the_model_needs(self, monkeypatch):
-        """Only the useful subset is forwarded, not the whole payload."""
 
+class TestGetMarketSnapshot:
+    """Measured market data, and no numbers at all when there are none."""
+
+    def test_returns_the_snapshot(self, monkeypatch):
         def handler(request):
+            assert request.url.path == "/market/snapshot"
             assert request.url.params["symbol"] == "ETHUSDT"
-            return httpx.Response(
-                200,
-                json={
-                    "symbol": "ETHUSDT",
-                    "interval": "1h",
-                    "current_price": 2000.0,
-                    "predicted_price": 2020.0,
-                    "price_change_percent": 1.0,
-                    "signal": "BUY",
-                    "sentiment": 0.3,
-                    "signal_color": "#00c853",
-                    "message": "noise the model does not need",
-                },
-            )
+            return httpx.Response(200, json=SNAPSHOT)
 
         monkeypatch.setattr(httpx, "AsyncClient", mock_client_factory(handler))
-        result = run(tools.get_prediction("eth"))
 
-        assert result["signal"] == "BUY"
-        assert result["predicted_price"] == 2020.0
-        assert "signal_color" not in result
+        assert run(tools.get_market_snapshot("eth")) == SNAPSHOT
 
-    def test_http_error_becomes_a_readable_message(self, monkeypatch):
+    def test_unknown_symbol_returns_an_error_without_prices(self, monkeypatch):
+        """A price field next to an error would invite the model to quote it."""
+
+        def handler(request):
+            return httpx.Response(404, json={"detail": "No candles for DOGEUSDT"})
+
+        monkeypatch.setattr(httpx, "AsyncClient", mock_client_factory(handler))
+        result = run(tools.get_market_snapshot("doge"))
+
+        assert "DOGEUSDT" in result["error"]
+        assert set(result) <= {"error", "symbol", "status"}
+
+    def test_nested_detail_becomes_a_readable_message(self, monkeypatch):
         """A nested `detail` dict must not reach the user as a Python repr."""
 
         def handler(request):
-            return httpx.Response(
-                400,
-                json={
-                    "detail": {
-                        "error": "Insufficient data for prediction",
-                        "message": "Need 24 candles, have 0",
-                    }
-                },
-            )
+            return httpx.Response(503, json={"detail": {"message": "Need 25 candles"}})
 
         monkeypatch.setattr(httpx, "AsyncClient", mock_client_factory(handler))
-        result = run(tools.get_prediction("BTCUSDT"))
 
-        assert result["error"] == "Need 24 candles, have 0"
+        assert run(tools.get_market_snapshot("BTCUSDT"))["error"] == "Need 25 candles"
 
     def test_unreachable_service_is_reported_not_raised(self, monkeypatch):
         """A dead service degrades the answer; it must not fail the request."""
@@ -135,9 +136,8 @@ class TestGetPrediction:
             raise httpx.ConnectError("connection refused")
 
         monkeypatch.setattr(httpx, "AsyncClient", mock_client_factory(handler))
-        result = run(tools.get_prediction("BTCUSDT"))
 
-        assert "unreachable" in result["error"]
+        assert "unreachable" in run(tools.get_market_snapshot("BTCUSDT"))["error"]
 
 
 class TestGetSentimentSummary:
@@ -219,13 +219,23 @@ class TestCallTool:
 
     def test_bad_arguments(self):
         """Wrong kwargs are the model's mistake, not a crash."""
-        result = run(call_tool("get_prediction", {"not_a_param": 1}))
+        result = run(call_tool("get_market_snapshot", {"not_a_param": 1}))
         assert "invalid arguments" in result["error"]
 
     def test_every_declared_tool_is_registered(self):
         """A declaration with no implementation would fail only at runtime."""
         declared = {tool["name"] for tool in tools.TOOL_DECLARATIONS}
         assert declared == set(tools.TOOL_REGISTRY)
+
+    def test_the_prompt_names_exactly_the_available_tools(self):
+        """A tool the prompt mentions but nobody registered is a dead end."""
+        for name in tools.TOOL_REGISTRY:
+            assert name in SYSTEM_PROMPT
+        assert "get_prediction" not in SYSTEM_PROMPT
+
+    def test_the_model_forecast_is_not_a_tool(self):
+        """The LSTM does not beat chance, so the agent must not quote it."""
+        assert "get_prediction" not in tools.TOOL_REGISTRY
 
 
 class TestPlanner:
@@ -243,9 +253,9 @@ class TestPlanner:
         names = {c["name"] for c in plan_tools("what's the sentiment?", "BTCUSDT")}
         assert "get_sentiment_summary" in names
 
-    def test_decision_question_triggers_prediction(self):
+    def test_decision_question_triggers_the_snapshot(self):
         """
-        "Is now a good time" is a forecast question with no forecast words.
+        "Is now a good time" is a market question with no market words.
 
         This phrasing is the flagship demo question, and an earlier version of
         the planner missed it entirely.
@@ -254,7 +264,7 @@ class TestPlanner:
             c["name"]
             for c in plan_tools("is now a good time to look at it?", "ETHUSDT")
         }
-        assert "get_prediction" in names
+        assert "get_market_snapshot" in names
 
     def test_combined_question_fires_all_three(self):
         """The Sprint 3 demo question must exercise every tool."""
@@ -266,7 +276,11 @@ class TestPlanner:
                 "ETHUSDT",
             )
         }
-        assert names == {"get_prediction", "get_sentiment_summary", "search_news"}
+        assert names == {
+            "get_market_snapshot",
+            "get_sentiment_summary",
+            "search_news",
+        }
 
 
 class TestAnswerRendering:
@@ -291,11 +305,20 @@ class TestAnswerRendering:
     def test_failed_tool_is_reported_readably(self):
         """No Python reprs in front of the user."""
         text = render_rule_based_answer(
-            "BTCUSDT", {"get_prediction": {"error": "Need 24 candles, have 0"}}
+            "BTCUSDT", {"get_market_snapshot": {"error": "Need 25 candles, have 0"}}
         )
 
-        assert "Need 24 candles, have 0" in text
+        assert "Need 25 candles, have 0" in text
         assert "{" not in text.split("Generated without")[0]
+
+    def test_snapshot_is_rendered_with_its_time_and_without_a_signal(self):
+        """Figures from closed candles need their timestamp to be honest."""
+        text = render_rule_based_answer("ETHUSDT", {"get_market_snapshot": SNAPSHOT})
+
+        assert "$2,000.00" in text
+        assert "-1.25%" in text
+        assert "2026-12-25T09:00:00Z" in text
+        assert not {"BUY", "SELL", "HOLD"} & set(text.split())
 
     def test_declares_that_no_llm_was_used(self):
         """The fallback must never be mistaken for a model-written answer."""
@@ -311,10 +334,9 @@ class TestAgentLoop:
         """Replace the registry with recording stubs."""
         called = []
 
-        async def prediction(symbol, interval="1h"):
-            called.append("get_prediction")
-            return {"symbol": symbol, "signal": "BUY", "price_change_percent": 1.5,
-                    "current_price": 100, "predicted_price": 101.5, "interval": "1h"}
+        async def snapshot(symbol):
+            called.append("get_market_snapshot")
+            return {**SNAPSHOT, "symbol": symbol}
 
         async def sentiment(symbol, days=7):
             called.append("get_sentiment_summary")
@@ -325,7 +347,7 @@ class TestAgentLoop:
             called.append("search_news")
             return {"results": [{"title": "A Real Headline", "link": "https://x"}]}
 
-        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_prediction", prediction)
+        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_market_snapshot", snapshot)
         monkeypatch.setitem(tools.TOOL_REGISTRY, "get_sentiment_summary", sentiment)
         monkeypatch.setitem(tools.TOOL_REGISTRY, "search_news", news)
         return called
@@ -341,7 +363,7 @@ class TestAgentLoop:
         )
 
         assert set(stub_tools) == {
-            "get_prediction",
+            "get_market_snapshot",
             "get_sentiment_summary",
             "search_news",
         }

@@ -1,7 +1,6 @@
 """
 Routes module for Prediction Service.
+
+Import the routers from their own modules: ``prediction_routes`` needs torch,
+``market_routes`` does not.
 """
-
-from app.routes.prediction_routes import router as prediction_router
-
-__all__ = ["prediction_router"]

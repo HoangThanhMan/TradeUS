@@ -11,7 +11,6 @@ import {
 import type { PriceMessage } from '../../types/trading.types';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import {
-  IconBolt,
   IconBrain,
   IconCircleFilled,
   IconMinus,
@@ -63,7 +62,7 @@ export function PredictionPanel({
     } catch (err: any) {
       console.error('Failed to fetch prediction:', err);
       const errorMsg =
-        err?.detail?.message || err?.message || 'Failed to fetch prediction';
+        err?.response?.data?.message || err?.message || 'Failed to fetch prediction';
       setError(errorMsg);
     } finally {
       setLoading(false);
@@ -143,6 +142,9 @@ export function PredictionPanel({
           <h3 className="font-semibold text-[14px] text-gray-900">
             ML Prediction
           </h3>
+          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
+            Experimental
+          </span>
         </div>
 
         <button
@@ -164,6 +166,11 @@ export function PredictionPanel({
           </svg>
         </button>
       </div>
+
+      {/* Number from services/prediction-service/eval/report.md, live serving path */}
+      <p className="px-4 py-2 border-b border-gray-200 text-[11.5px] text-gray-600">
+        Directional accuracy 49.6% on held-out data, no better than chance.
+      </p>
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4">
@@ -210,11 +217,6 @@ export function PredictionPanel({
 
                   <div className="flex items-center justify-between text-[11.5px] text-gray-500">
                     <span>Interval: {prediction.interval}</span>
-
-                    <span className="flex items-center gap-1 text-[11px]">
-                      <IconBolt size={12} className="text-yellow-500" />
-                      AI-Powered Forecast
-                    </span>
                   </div>
                 </div>
               </div>
@@ -233,7 +235,7 @@ export function PredictionPanel({
                     </span>
 
                     <span className="text-[12px] font-semibold">
-                      Current price
+                      Last 1h close
                     </span>
                   </div>
                   <span className="font-semibold text-gray-900">
@@ -253,7 +255,7 @@ export function PredictionPanel({
                     {/* Left: label + arrow */}
                     <div className="flex flex-row items-center gap-1">
                       <span className="text-[12px] font-semibold text-gray-500">
-                        Predicted price
+                        Predicted next close
                       </span>
                       {prediction.price_change_percent < 0 ? (
                         <IconTrendingDown

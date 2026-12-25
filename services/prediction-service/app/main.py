@@ -15,7 +15,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.health import router as health_router
-from app.routes import prediction_router
+from app.routes.market_routes import router as market_router
+from app.routes.prediction_routes import router as prediction_router
 from app.ml.model_manager import model_manager
 from app.services.candle_backfill import backfill
 
@@ -146,6 +147,7 @@ def create_app() -> FastAPI:
     
     # Include routers
     app.include_router(health_router)
+    app.include_router(market_router)
     app.include_router(prediction_router)  # No prefix, routes already have /predictions prefix
     
     @app.get("/")

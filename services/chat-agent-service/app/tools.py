@@ -8,9 +8,13 @@ functions and a dispatch dict.
 
 | Tool | Backed by |
 |---|---|
-| ``get_prediction`` | ``prediction-service`` GET /predictions/predict |
+| ``get_market_snapshot`` | ``prediction-service`` GET /market/snapshot |
 | ``get_sentiment_summary`` | ``sentiment-service`` GET /sentiments/symbol/{s}/average |
 | ``search_news`` | Qdrant ``news_chunks`` top-k |
+
+The LSTM forecast is deliberately not a tool: it does not beat chance on held-out
+data (``services/prediction-service/eval/report.md``), so the agent must not
+present it to users.
 
 Every tool returns a JSON-serialisable dict and never raises: a failed tool must
 come back as ``{"error": ...}`` so the model can say "I couldn't get that"
@@ -34,11 +38,13 @@ logger = logging.getLogger(__name__)
 # objects so they can be unit-tested and logged without importing the SDK.
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
-        "name": "get_prediction",
+        "name": "get_market_snapshot",
         "description": (
-            "Get the LSTM model's next-candle price prediction and BUY/SELL/HOLD "
-            "signal for a crypto trading pair. Use when the user asks about price "
-            "direction, forecasts, or whether to buy or sell."
+            "Get measured market data for a crypto trading pair over the last 24 "
+            "hours: last hourly close, price change, high, low, RSI, and volatility as "
+            "the standard deviation of hourly returns. "
+            "Use when the user asks about price, trend, momentum, volatility, or "
+            "whether now is a good time. It contains no forecast."
         ),
         "parameters": {
             "type": "object",
@@ -46,10 +52,6 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                 "symbol": {
                     "type": "string",
                     "description": "Trading pair, e.g. BTCUSDT or ETHUSDT",
-                },
-                "interval": {
-                    "type": "string",
-                    "description": "Candle interval, e.g. 1h, 4h, 1d. Defaults to 1h.",
                 },
             },
             "required": ["symbol"],
@@ -125,38 +127,24 @@ def normalise_symbol(symbol: str | None) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def get_prediction(symbol: str, interval: str = "1h") -> dict[str, Any]:
-    """Fetch the LSTM prediction for a symbol from prediction-service."""
+async def get_market_snapshot(symbol: str) -> dict[str, Any]:
+    """Fetch the 24-hour market snapshot from prediction-service."""
     symbol = normalise_symbol(symbol)
-    url = f"{settings.prediction_service_url.rstrip('/')}/predictions/predict"
+    url = f"{settings.prediction_service_url.rstrip('/')}/market/snapshot"
 
     try:
         async with httpx.AsyncClient(timeout=settings.tool_timeout) as client:
-            response = await client.get(
-                url, params={"symbol": symbol, "interval": interval}
-            )
+            response = await client.get(url, params={"symbol": symbol})
     except httpx.HTTPError as exc:
-        logger.warning("get_prediction transport error: %s", exc)
+        logger.warning("get_market_snapshot transport error: %s", exc)
         return {"error": f"prediction-service unreachable: {exc}", "symbol": symbol}
 
     if response.status_code != 200:
         detail = _error_detail(response)
-        logger.warning("get_prediction %s -> %s", symbol, detail)
+        logger.warning("get_market_snapshot %s -> %s", symbol, detail)
         return {"error": detail, "symbol": symbol, "status": response.status_code}
 
-    data = response.json()
-    # Trim to what the model needs; the full payload includes colours and emoji
-    # strings that only bloat the prompt.
-    return {
-        "symbol": data.get("symbol", symbol),
-        "interval": data.get("interval", interval),
-        "current_price": data.get("current_price"),
-        "predicted_price": data.get("predicted_price"),
-        "price_change_percent": data.get("price_change_percent"),
-        "signal": data.get("signal"),
-        "sentiment_used": data.get("sentiment"),
-        "timestamp": data.get("timestamp"),
-    }
+    return response.json()
 
 
 async def get_sentiment_summary(symbol: str, days: int = 7) -> dict[str, Any]:
@@ -358,7 +346,7 @@ def reset_clients() -> None:
 
 # Dispatch table used by the agent loop.
 TOOL_REGISTRY: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
-    "get_prediction": get_prediction,
+    "get_market_snapshot": get_market_snapshot,
     "get_sentiment_summary": get_sentiment_summary,
     "search_news": search_news,
 }

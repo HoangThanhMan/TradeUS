@@ -67,6 +67,9 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 - `GET /predictions/symbols` - List available symbols
 - `POST /predictions/update-sentiment` - Manual sentiment update
 
+### Market
+- `GET /market/snapshot?symbol=ETHUSDT` - Last close, 24h change and range, RSI and volatility from closed hourly candles; 404 for an unknown symbol, 503 with fewer than 25 candles
+
 ## Setup
 
 ### Prerequisites

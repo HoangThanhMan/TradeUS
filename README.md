@@ -42,7 +42,7 @@ The system was designed to evolve through three architectural versions, scaling 
 ### 🤖 AI-Powered Tools
 - **Price Prediction** — Experimental LSTM for the next BTCUSDT 1h log return, with a published [evaluation](services/prediction-service/eval/report.md) that shows no directional edge
 - **Sentiment Analysis** — News classified into Optimism, Greed, Excitement, Fear, Anger, Pessimism with a continuous sentiment score (-1 to +1). Gemini is the default backend; a local RoBERTa encoder can be swapped in with `SENTIMENT_BACKEND=local`
-- **AI Chatbot Assistant** — A tool-calling agent that answers market questions from live system data: it queries the prediction and sentiment services and retrieves real headlines from a vector index, then streams a grounded answer
+- **AI Chatbot Assistant** — A tool-calling agent that answers market questions from live system data: it queries market and sentiment data and retrieves real headlines from a vector index, then streams a grounded answer
 - **News Feed** — Aggregated news from Yahoo Finance, CryptoNews, Reddit with AI-generated summaries and per-article sentiment scores
 
 ### 🧪 Backtesting
@@ -369,7 +369,7 @@ Full write-up: [`training/report.md`](services/sentiment-service/training/report
 
 | Tool | Backed by |
 |---|---|
-| `get_prediction(symbol)` | `prediction-service` |
+| `get_market_snapshot(symbol)` | `prediction-service`, measured 24-hour data |
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` |
 | `search_news(query, symbol?)` | Qdrant top-k over the `news_chunks` index |
 
