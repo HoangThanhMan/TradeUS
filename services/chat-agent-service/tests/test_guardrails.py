@@ -161,6 +161,12 @@ class TestNumbers:
         )
         assert unsupported_numbers(answer, "", [SNAPSHOT]) == []
 
+    def test_the_usual_periods_of_the_indicators_need_no_lookup(self):
+        """Explaining an indicator is not a statement about the market."""
+        answer = "RSI looks at 14 candles, MACD at 12 and 26, Bollinger Bands at 20."
+        assert unsupported_numbers(answer, "What is RSI?", []) == []
+        assert unsupported_numbers("ETH fell 12% to $26.", "ETH?", []) == ["12", "26"]
+
     def test_common_rsi_thresholds_are_not_claims_about_the_market(self):
         answer = "RSI is 61, below the usual 70 overbought line on a scale of 0 to 100."
         assert unsupported_numbers(answer, "", [SNAPSHOT]) == []

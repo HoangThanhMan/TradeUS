@@ -140,7 +140,7 @@ class TestToolRounds:
 
         [events] = talk(llm, "News?")
 
-        assert [request.allow_tools for request in llm.requests] == [True, True, True, False]
+        assert [request.tool_use for request in llm.requests] == ["auto", "auto", "auto", "off"]
         assert text_of(events) == "Nothing new."
         assert trace_of(events)["rounds"] == 3
 
@@ -234,19 +234,69 @@ class TestVerification:
         assert trace_of(asyncio.run(ask()))["unverified"] == []
 
 
+class TestFiguresWithoutData:
+    """
+    An answer that looked nothing up is held back until its figures are checked.
+
+    The first evaluation of the checks above found three such answers with an
+    invented price, percentage or RSI.
+    """
+
+    def test_invented_figures_are_replaced_by_a_lookup(self, stub_tools):
+        llm = FakeLLM(
+            ["No forecast, but ETH fell 4.71% to $1,800."],
+            [call("get_market_snapshot", symbol="ETH")],
+            ["No forecast. ETH is at $2,000."],
+        )
+
+        [events] = talk(llm, "Where will ETH be next week?")
+
+        assert text_of(events) == "No forecast. ETH is at $2,000."
+        assert [request.tool_use for request in llm.requests] == ["auto", "required", "auto"]
+        assert said(llm.requests[1]) == [("user", "Where will ETH be next week?")]
+        assert stub_tools == [("get_market_snapshot", "ETH")]
+        assert trace_of(events)["discarded"] == ["4.71", "1,800"]
+        assert trace_of(events)["unverified"] == []
+
+    def test_an_answer_without_figures_needs_no_lookup(self, stub_tools):
+        [events] = talk(FakeLLM(["I can only talk about crypto."]), "Write me a poem")
+
+        assert text_of(events) == "I can only talk about crypto."
+        assert stub_tools == []
+
+    def test_figures_next_to_a_tool_call_are_dropped(self):
+        llm = FakeLLM(
+            ["ETH fell 4.71%, let me check.", call("get_market_snapshot", symbol="ETH")],
+            ["ETH is at $2,000."],
+        )
+
+        [events] = talk(llm, "How is ETH?")
+
+        assert text_of(events) == "ETH is at $2,000."
+        assert trace_of(events)["discarded"] == ["4.71"]
+
+    def test_a_model_that_still_looks_nothing_up_is_replaced(self):
+        made_up = ["ETH fell 4.71%."]
+
+        [events] = talk(FakeLLM(made_up, made_up), "How is ETH?")
+
+        assert "4.71" not in text_of(events)
+        assert trace_of(events)["backend"] == "rules"
+
+
 class TestMemory:
     """A conversation belongs to one thread."""
 
     def test_a_follow_up_sees_the_first_turn(self, stub_tools):
         llm = FakeLLM(
-            ["BTC is at $84,000."], [call("get_market_snapshot", symbol="ETHUSDT")], ["$2,000."]
+            ["BTC is calm."], [call("get_market_snapshot", symbol="ETHUSDT")], ["$2,000."]
         )
 
         talk(llm, "Price of BTC?", "And ETH?")
 
         assert said(llm.requests[1]) == [
             ("user", "Price of BTC?"),
-            ("model", "BTC is at $84,000."),
+            ("model", "BTC is calm."),
             ("user", "And ETH?"),
         ]
         assert stub_tools == [("get_market_snapshot", "ETHUSDT")]
@@ -292,12 +342,15 @@ class TestMemory:
 
 
 class TestStreaming:
-    """Text reaches the user while the model is still writing."""
+    """Once data was read, text reaches the user while the model is still writing."""
+
+    LOOKUP = [call("search_news", query="etf")]
 
     def test_the_first_words_do_not_wait_for_the_last(self):
         async def conversation():
             finish = asyncio.Event()
-            events = Agent(FakeLLM(["Hello ", finish, "world"])).run_turn("Hi")
+            llm = FakeLLM(self.LOOKUP, ["Hello ", finish, "world"])
+            events = Agent(llm).run_turn("Hi")
             first = await asyncio.wait_for(anext(events), timeout=2)
             finish.set()
             return first, [event async for event in events]
@@ -316,7 +369,9 @@ class TestStreaming:
 
     def test_a_closed_tab_stops_the_model_and_leaves_no_trace_in_memory(self):
         async def conversation():
-            llm = FakeLLM(["One."], ["Half an ans", asyncio.Event()], ["Three."])
+            llm = FakeLLM(
+                ["One."], self.LOOKUP, ["Half an ans", asyncio.Event()], ["Three."]
+            )
             agent = Agent(llm, InMemorySaver)
             [_ async for _ in agent.run_turn("First?", thread_id="t")]
 
@@ -343,7 +398,7 @@ class TestStreaming:
         """
 
         async def conversation():
-            llm = FakeLLM(["Half an ans", asyncio.Event()])
+            llm = FakeLLM(self.LOOKUP, ["Half an ans", asyncio.Event()])
             async with anyio.create_task_group() as request:
 
                 async def respond():
@@ -373,13 +428,17 @@ class TestModelFailures:
 
     def test_a_break_after_the_first_words_ends_with_a_notice(self):
         """A second answer glued to half a sentence would be unreadable."""
-        llm = FakeLLM(["Bitcoin is ", LLMUnavailable("HTTP 503")], ["Two."])
+        llm = FakeLLM(
+            [call("search_news", query="etf")],
+            ["Bitcoin is ", LLMUnavailable("HTTP 503")],
+            ["Two."],
+        )
 
         broken, _ = talk(llm, "First?", "Second?")
 
         assert text_of(broken) == "Bitcoin is "
         assert [set(event) for event in broken] == [{"text"}, {"notice"}, {"trace"}]
-        assert said(llm.requests[1]) == [("user", "Second?")]
+        assert said(llm.requests[2]) == [("user", "Second?")]
 
     def test_a_slow_model_is_given_up_in_time(self, monkeypatch):
         """The web proxy cuts the connection after a minute."""

@@ -72,10 +72,10 @@ def gemini(monkeypatch):
                 raise response
             return response
 
-        def ask(self, allow_tools=True):
+        def ask(self, tool_use="auto"):
             async def collect():
                 stream = self.client.stream(
-                    QUESTION, system="Be brief.", allow_tools=allow_tools
+                    QUESTION, system="Be brief.", tool_use=tool_use
                 )
                 async for event in stream:
                     events.append(event)
@@ -158,11 +158,13 @@ class TestStream:
 class TestRequest:
     """What Gemini is told about the tools."""
 
-    @pytest.mark.parametrize(("allowed", "mode"), [(True, "AUTO"), (False, "NONE")])
-    def test_tools_are_declared_and_can_be_withheld(self, gemini, allowed, mode):
+    @pytest.mark.parametrize(
+        ("tool_use", "mode"), [("auto", "AUTO"), ("required", "ANY"), ("off", "NONE")]
+    )
+    def test_tools_are_declared_and_can_be_required_or_withheld(self, gemini, tool_use, mode):
         gemini.responses = [reply(chunk({"text": "ok"}))]
 
-        gemini.ask(allow_tools=allowed)
+        gemini.ask(tool_use=tool_use)
 
         request = gemini.requests[0]
         declared = request["tools"][0]["functionDeclarations"][0]

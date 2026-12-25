@@ -9,7 +9,7 @@ from typing import Any
 import jwt
 from google.genai import types
 
-from app.llm import Final, TextDelta, Usage
+from app.llm import Final, TextDelta, ToolUse, Usage
 from eval.world import FrozenWorld
 
 USAGE = Usage(prompt=100, output=20, thoughts=0, cached=0)
@@ -37,7 +37,7 @@ class Request:
 
     contents: list[types.Content]
     system: str
-    allow_tools: bool
+    tool_use: ToolUse
 
 
 def call(name: str, **arguments: Any) -> types.Part:
@@ -63,10 +63,10 @@ class FakeLLM:
         self.cancelled = False
 
     async def stream(
-        self, contents: list[types.Content], *, system: str, allow_tools: bool
+        self, contents: list[types.Content], *, system: str, tool_use: ToolUse
     ) -> AsyncIterator[TextDelta | Final]:
         """Same interface as ``GeminiClient.stream``."""
-        self.requests.append(Request(list(contents), system, allow_tools))
+        self.requests.append(Request(list(contents), system, tool_use))
         parts: list[types.Part] = []
         try:
             for step in self.replies.pop(0):

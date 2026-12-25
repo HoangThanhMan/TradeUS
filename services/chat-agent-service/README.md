@@ -32,6 +32,7 @@ eval/              80 questions, frozen data, scoring rules and results
 
 ```
 START ─► model ◄──► tools
+           ├─► model                  it stated figures without looking them up
            ├─► finish ─► END          the answer is complete, or it was cut off
            └─► rules ─► finish        the model failed before its first word
 ```
@@ -81,9 +82,17 @@ shown (`app/guardrails.py`, no second model):
 - every `[n]` must stand for an article.
 
 What does not match is named in a notice below the answer and stored in the
-trace. It is a warning, not a filter: the user has read the text by then. Holding
-the answer back until it is checked would give up streaming. The check also
-cannot tell whether a sentence says what the cited article says.
+trace. That is a warning, not a filter: the user has read the text by then. The
+check also cannot tell whether a sentence says what the cited article says.
+
+An answer for which nothing was looked up is treated differently, because that is
+where the model invents. In the first evaluation of these checks (`v2_guard`), 3
+of the 15 answers without a lookup contained made-up figures, such as a price
+change or an RSI, and none of the 65 answers with one. So the text is held back
+until data was read or the answer is complete. If it states a figure that is not
+in the data, nobody gets to see it and the model is asked again, this time with an
+obligation to call a tool. Most of these answers are short refusals, so little
+streaming is lost.
 
 Titles and summaries are written by strangers. Characters that people cannot see
 are removed, summaries end after 300 characters, only `http(s)` links are
@@ -242,7 +251,7 @@ Results are in [`eval/report.md`](eval/report.md); the state of the labels is in
 ```bash
 export GEMINI_API_KEY=...
 python -m eval.run --name my_change --split dev     # about 100 model calls
-python -m eval.report v0_loop my_change             # rewrites eval/report.md
+python -m eval.report v0_loop my_change             # prints a comparison
 ```
 
 The runner stays below 12 calls a minute, skips questions that already have an

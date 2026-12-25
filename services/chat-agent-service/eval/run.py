@@ -30,7 +30,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.agent import Agent
 from app.config import settings
 from app.embeddings import build_embedder
-from app.llm import Final, LLMClient, TextDelta
+from app.llm import Final, LLMClient, TextDelta, ToolUse
 from app.main import build_llm
 from eval.world import FrozenWorld
 
@@ -151,12 +151,12 @@ class PacedLLM:
         self.calls = 0
 
     def stream(
-        self, contents: list[types.Content], *, system: str, allow_tools: bool
+        self, contents: list[types.Content], *, system: str, tool_use: ToolUse
     ) -> AsyncIterator[TextDelta | Final]:
         """Same interface as the model it wraps."""
         self._pacer.record()
         self.calls += 1
-        return self._llm.stream(contents, system=system, allow_tools=allow_tools)
+        return self._llm.stream(contents, system=system, tool_use=tool_use)
 
 
 async def ask_agent(

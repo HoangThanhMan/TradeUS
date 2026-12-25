@@ -1,9 +1,10 @@
 """
-Checks on a finished answer. No model is involved, so a finding can be explained.
+Checks on what the model wrote. No model is involved, so a finding can be explained.
 
-The user has already read the text while it was written. Nothing is blocked; the
-user is told what is not in the data. Known limits, kept because the strict reading
-is easier to defend:
+An answer for which nothing was looked up is checked before the user sees it, see
+``app/graph.py``. Any other answer has been read by the time it is complete, so the
+user is only told what is not in the data. Known limits, kept because the strict
+reading is easier to defend:
 
 - a figure the agent calculates itself (high minus low) counts as unsupported
 - "rose 1.5%" for a value of -1.5 passes unless the answer writes the sign
@@ -27,6 +28,11 @@ class Grounding:
 
     unsupported_numbers: list[str]
     invalid_citations: list[int]
+
+    @property
+    def problems(self) -> list[str]:
+        """Every finding, as it is written in the answer."""
+        return [*self.unsupported_numbers, *(f"[{n}]" for n in self.invalid_citations)]
 
     def notice(self) -> str | None:
         """The warning for the user; None when there is nothing to warn about."""
@@ -84,9 +90,9 @@ _NOT_CLAIMS = re.compile(
 _NOT_DATA = {"n", "count", "relevance", "candles", "link", "note"}
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?")
 
-# Said without looking anything up: the 24-hour window of every snapshot, and the
-# usual RSI thresholds and scale.
-_COMMON_KNOWLEDGE = {24, 30, 50, 70, 100}
+# Said without looking anything up: the 24-hour window of every snapshot, the usual
+# RSI thresholds and scale, and the usual periods of RSI, MACD and Bollinger Bands.
+_COMMON_KNOWLEDGE = {24, 30, 50, 70, 100, 12, 14, 20, 26}
 
 
 class _Number(NamedTuple):

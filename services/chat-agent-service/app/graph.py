@@ -2,11 +2,13 @@
 One chat turn as a LangGraph state machine.
 
     START ─► model ◄──► tools
+               ├─► model                  it stated figures without looking them up
                ├─► finish ─► END          the answer is complete, or it was cut off
                └─► rules ─► finish        the model failed before its first word
 
-``finish`` names the sources, checks the figures and remembers the turn, unless it
-was cut off. Nodes write events for the user with ``get_stream_writer()``.
+Until data was read for a question, the model's text is held back and checked. After
+that it is streamed, and ``finish`` checks it, names the sources and remembers the
+turn, unless it was cut off. Nodes write events with ``get_stream_writer()``.
 """
 
 from __future__ import annotations
@@ -25,8 +27,8 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.config import settings
-from app.guardrails import check_answer
-from app.llm import LLMClient, LLMUnavailable, TextDelta
+from app.guardrails import Grounding, check_answer
+from app.llm import Final, LLMClient, LLMUnavailable
 from app.prompt import build_system_prompt
 from app.rules import answer_by_rules
 from app.sources import Source, Sources
@@ -69,6 +71,7 @@ class Turn:
     trace: AgentTrace
     deadline: float  # in event loop time
     answer: str = ""  # everything the user has been sent so far
+    must_look_up: bool = False
     cut_off: bool = False
 
 
@@ -87,30 +90,42 @@ def build_graph(
 
     async def ask_model(
         state: ChatState, runtime: Runtime[Turn]
-    ) -> Command[Literal["tools", "rules", "finish"]]:
+    ) -> Command[Literal["model", "tools", "rules", "finish"]]:
         turn = runtime.context
         write = get_stream_writer()
-        contents, _ = _shown(state)
-        may_use_tools = state["rounds"] < settings.max_tool_rounds
         separator = "\n\n" if turn.answer else ""
+        draft = ""
+
+        def say(text: str) -> None:
+            nonlocal separator
+            turn.answer += separator + text
+            write({"text": separator + text})
+            separator = ""
+
+        nothing_read = state["rounds"] == 0
+        if state["rounds"] == settings.max_tool_rounds:
+            tool_use = "off"
+        else:
+            tool_use = "required" if nothing_read and turn.must_look_up else "auto"
         stream = llm.stream(
-            contents,
+            _shown(state)[0],
             system=build_system_prompt(turn.symbol, turn.current_price),
-            allow_tools=may_use_tools,
+            tool_use=tool_use,
         )
         try:
             async with asyncio.timeout_at(turn.deadline), aclosing(stream) as events:
                 async for event in events:
-                    if isinstance(event, TextDelta):
-                        text = separator + event.text
-                        separator = ""
-                        turn.answer += text
-                        write({"text": text})
-                    else:
+                    if isinstance(event, Final):
                         final = event
+                    elif nothing_read:
+                        draft += event.text
+                    else:
+                        say(event.text)
             wants_tools = any(part.function_call for part in final.content.parts)
-            if wants_tools and not may_use_tools:
+            if wants_tools and tool_use == "off":
                 raise LLMUnavailable("asked for tools after the last round")
+            if not wants_tools and tool_use == "required":
+                raise LLMUnavailable("looked nothing up although it had to")
         except (LLMUnavailable, TimeoutError) as exc:
             turn.trace.error = (
                 str(exc) or f"no answer within {settings.gemini_timeout_seconds:g} seconds"
@@ -122,6 +137,13 @@ def build_graph(
             return Command(goto="rules")
 
         turn.trace.usage += final.usage
+        if problems := _compare(draft, state, turn).problems:
+            turn.trace.discarded += problems
+            if not wants_tools:
+                turn.must_look_up = True
+                return Command(goto="model")
+        elif draft:
+            say(draft)
         return Command(
             update={"messages": [*state["messages"], _dump(final.content)]},
             goto="tools" if wants_tools else "finish",
@@ -168,23 +190,13 @@ def build_graph(
     async def finish(state: ChatState, runtime: Runtime[Turn]) -> ChatState:
         turn = runtime.context
         write = get_stream_writer()
-        contents, known = _shown(state)
-        sources = Sources(known)
 
-        turn.trace.sources = sources.cited(turn.answer)
+        turn.trace.sources = Sources(_shown(state)[1]).cited(turn.answer)
         if turn.trace.sources:
             write({"sources": turn.trace.sources})
         if turn.trace.backend != "rules":  # those only copy figures
-            found = check_answer(
-                turn.answer,
-                _questions(contents),
-                [*_tool_results(contents), {"arguments": {}, "result": turn.current_price}],
-                sources.numbers,
-            )
-            turn.trace.unverified = [
-                *found.unsupported_numbers,
-                *(f"[{number}]" for number in found.invalid_citations),
-            ]
+            found = _compare(turn.answer, state, turn)
+            turn.trace.unverified = found.problems
             if notice := found.notice():
                 write({"notice": notice})
 
@@ -211,6 +223,17 @@ def _shown(state: ChatState) -> tuple[list[types.Content], list[Source]]:
     turns = [*state.get("turns", []), state]
     contents = [_load(message) for turn in turns for message in turn["messages"]]
     return contents, [source for turn in turns for source in turn["sources"]]
+
+
+def _compare(text: str, state: ChatState, turn: Turn) -> Grounding:
+    """Look for figures and sources in ``text`` that the model was never shown."""
+    contents, sources = _shown(state)
+    return check_answer(
+        text,
+        _questions(contents),
+        [*_tool_results(contents), {"arguments": {}, "result": turn.current_price}],
+        Sources(sources).numbers,
+    )
 
 
 def _questions(contents: list[types.Content]) -> str:
