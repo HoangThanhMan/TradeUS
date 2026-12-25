@@ -24,7 +24,9 @@ VERSIONS = {
     "v0_loop": "The first agent: one long loop, no memory, answers sent when complete",
     "v1_graph": "Rebuilt on LangGraph with a new prompt, memory and streaming",
     "v2_guard": "Numbered sources and a check of every figure",
-    "v3_fresh": "Dated news that can be sorted by age, and no figure without a lookup",
+    "v3_fresh": "Dated news that can be sorted by age, and no figure without a lookup. "
+    "Two test answers of `v2_guard` prompted the second rule, so the test result of this "
+    "version is a little optimistic",
 }
 
 # US dollars for a million tokens in and out, paid tier, 25 December 2026:

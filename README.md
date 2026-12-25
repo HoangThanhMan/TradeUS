@@ -1,13 +1,15 @@
 # TradeUS 📈
 
-> **Trade Smarter, Not Harder** — A real-time cryptocurrency trading platform powered by AI-driven sentiment analysis, price prediction, and advanced backtesting.
+> Real-time crypto analytics: live charts, backtesting, and an AI agent that answers from the platform's own data. Every AI part has an evaluation in this repository, including the ones that did not work.
 
 ---
 
 ## Table of Contents
 
 - [Overview](#overview)
+- [Results at a Glance](#results-at-a-glance)
 - [Features](#features)
+- [The Chat Agent](#the-chat-agent)
 - [Architecture](#architecture)
 - [Real-time Price Pipeline](#real-time-price-pipeline)
 - [Tech Stack](#tech-stack)
@@ -22,11 +24,25 @@
 
 ## Overview
 
-TradeUS is a full-stack microservices-based trading platform built for cryptocurrency market analysis. It combines real-time price data streaming, machine learning price prediction, AI-powered sentiment analysis, and a comprehensive backtesting engine — all in a single, unified interface.
+TradeUS is a microservices platform for watching and analysing the crypto market. It streams prices from Binance to the browser, collects news and scores its sentiment, tests trading strategies on historical data, and has a chat agent that looks all of this up to answer questions.
 
-The system was designed to evolve through three architectural versions, scaling from a monolithic backend to a fully distributed microservices architecture with message broker, load balancing, and container orchestration.
+A Next.js web app talks to NestJS gateways; the AI parts are Python services (FastAPI). RabbitMQ, MongoDB, Redis and Qdrant connect and store the data.
 
 🎬 [Watch Demo on YouTube](https://www.youtube.com/watch?v=X3NT7YbfFSU)
+
+---
+
+## Results at a Glance
+
+| Part | Measured | Evidence |
+|---|---|---|
+| Chat agent | Passes every rule-based check on 28 of 30 test questions; the first version passed 13 | [Report](services/chat-agent-service/eval/report.md) |
+| News search | Embedding search reaches a Recall@5 of 0.97 on 21 test queries. Keyword search, hybrid search and a reranker were tried and not better, so they were left out | [Report](services/chat-agent-service/eval/retrieval_report.md) |
+| News sentiment | Gemini agrees with 71% of 150 labels, a local RoBERTa model with 59%, keyword rules with 46%. The LoRA fine-tune of the local model scored lower than the original (54%) | [Report](services/sentiment-service/eval/report.md), [model card](services/sentiment-service/training/artifacts/lora_adapter/README.md) |
+| Price prediction | The LSTM calls 49.1% of hourly directions correctly; always guessing "up" gets 50.9%. It is marked experimental and the agent does not use it | [Report](services/prediction-service/eval/report.md), [model card](services/prediction-service/models/README.md) |
+| Live prices | Two gateways serve 10,000 clients with 100,000 updates a second at a p99 latency of 55–56 ms, on one laptop | [Measurements](#measured) |
+
+**The labels behind the first three rows are drafts written by a language model.** No person has checked them yet, so these numbers compare versions with each other; they are not accuracy against the truth.
 
 ---
 
@@ -42,8 +58,9 @@ The system was designed to evolve through three architectural versions, scaling 
 ### 🤖 AI-Powered Tools
 - **Price Prediction** — Experimental LSTM for the next BTCUSDT 1h log return, with a published [evaluation](services/prediction-service/eval/report.md) that shows no directional edge
 - **Sentiment Analysis** — News classified into Optimism, Greed, Excitement, Fear, Anger, Pessimism with a continuous sentiment score (-1 to +1). Gemini is the default backend; a local RoBERTa encoder can be swapped in with `SENTIMENT_BACKEND=local`
-- **AI Chatbot Assistant** — A tool-calling agent that answers market questions from live system data: it queries market and sentiment data and retrieves real headlines from a vector index, then streams a grounded answer
-- **News Feed** — Aggregated news from Yahoo Finance, CryptoNews, Reddit with AI-generated summaries and per-article sentiment scores
+- **AI Chat Assistant** — An agent that looks up prices, sentiment and news before it answers, cites its articles, remembers the conversation, and checks its own figures. [How it works](#the-chat-agent)
+- **MCP Server** — The agent's three tools for Claude Code, Claude Desktop and other MCP clients
+- **News Feed** — News from Yahoo Finance and Reddit, each article with a sentiment score and the reason for it
 
 ### 🧪 Backtesting
 - Test strategies against historical OHLCV data from Binance
@@ -60,24 +77,122 @@ The system was designed to evolve through three architectural versions, scaling 
 
 ---
 
+## The Chat Agent
+
+`chat-agent-service` answers market questions from the platform's own data instead of the model's memory. It is a [LangGraph](https://github.com/langchain-ai/langgraph) state machine around Gemini 3.5 Flash-Lite:
+
+```mermaid
+flowchart TB
+  U["Browser"] -- "question, login token" --> A["Login and limits"]
+  A --> M["model: Gemini"]
+  M -- "asks for data" --> T["tools: in parallel, 3 rounds at most"]
+  T --> M
+  T --- P[("prediction-service<br/>24-hour market data")]
+  T --- S[("sentiment-service<br/>mood of the news")]
+  T --- Q[("Qdrant<br/>news articles")]
+  M -- "draft has invented figures" --> V["ask again, a tool is required"]
+  V --> M
+  M -- "model unavailable" --> R["rules: answer without a model"]
+  M -- "answer" --> F["finish: sources, check of every figure"]
+  R --> F
+  F -- "text, sources, notices" --> O["Browser"]
+  F --- D[("MongoDB<br/>conversation, trace")]
+```
+
+| Tool | Backed by |
+|---|---|
+| `get_market_snapshot(symbol)` | `prediction-service`: last close, change, range, RSI and volatility of 24 hours |
+| `get_sentiment_summary(symbol, days?)` | `sentiment-service`: average score and number of articles |
+| `search_news(query, days?, sort?, limit?)` | Qdrant: articles by meaning, optionally the latest first |
+
+- **Answers can be checked.** The model cites articles by number and never sees a link; the links under an answer come from the index. Every figure is compared with what the tools returned, and one that is not there is named in a notice.
+- **No figures without data.** An answer for which nothing was looked up is held back. If it contains a figure that is not in the data, nobody sees it and the model has to call a tool.
+- **Text streams while it is written**, and conversations are remembered for 7 days, so "and ETH?" works.
+- **A failure never becomes a made-up answer.** When Gemini is unavailable, fixed rules answer from the same tools and say that no model wrote the text.
+- **Use is limited and recorded.** Only signed-in users can ask: 5 questions a minute and 200,000 tokens a day each. Every turn leaves a record of its tools, tokens, cost and speed, without the question; the user appears only as a keyed hash.
+- **The news index stays current.** New articles are searchable after about five minutes.
+
+### How it is evaluated
+
+80 questions run against frozen prices, scores and articles, and fixed rules score the answers; no model judges them. 50 questions were used while changing prompts, 30 only to compare versions. The table shows those 30:
+
+| | First version | Now |
+|---|---|---|
+| **Passes every check that applies** | **13 of 30** (43%, 95% interval 27–61%) | **28 of 30** (93%, 79–98%) |
+| Calls the right tools | 25 of 30 | 29 of 30 |
+| Every figure is in the data | 25 of 25 | 25 of 25 |
+| Cites a returned article and invents none | 6 of 12 | 10 of 12 |
+| Cites an article that answers the question | 1 of 8 | 7 of 8 |
+| News is recent, or its date is stated | 0 of 4 | 4 of 4 |
+| Declines what it cannot answer | 5 of 6 | 6 of 6 |
+| First text after, p50 / p95 | 5.0 s / 8.9 s | 3.5 s / 8.2 s |
+| List price of 1,000 answers | $0.99 | $1.04 |
+
+The path was not straight. The version in between that added numbered sources passed fewer questions (20) than the one before it (25), and three of its 80 answers contained invented figures. All three had looked nothing up, which is why such answers are now held back. Two of the three were test questions, so the current test result is a little optimistic. The two questions that still fail are about news. The [report](services/chat-agent-service/eval/report.md) has all four versions, every check and every failed question.
+
+### Design decisions
+
+| Decision | Why |
+|---|---|
+| LangGraph, but no LangChain code | The turn has branches, a loop and a memory that must survive a restart. The model is called through Google's SDK, because streaming, token counts and retries need fields of the raw response |
+| Embedding search only | A rule fixed in advance: something more complex must raise Recall@5 by 0.05. Neither hybrid search nor a reranker did |
+| No price forecast as a tool | The LSTM does not beat a coin flip, and an agent would present it with confidence |
+| Rules score the answers, not a model | A score can be recomputed and explained, and costs nothing |
+| Checks warn after the answer instead of blocking it | Holding every answer back would give up streaming. Only answers without a lookup are held back, because that is where the model invents |
+| Agent and tools in one process, MCP only for others | A protocol in between would only add a hop |
+
+### Limitations
+
+- **Labels**: no person has checked the evaluation labels yet, and 30 test questions leave wide intervals.
+- **Checks** compare figures and source numbers. They cannot tell whether a sentence says what the cited article says.
+- **News** comes as short summaries: half of the 412 articles in the evaluation have fewer than 152 characters. The agent knows no more about an event than its summary says.
+- **Search period**: the agent sometimes looks only at the last days although nobody asked for that, and then misses older articles.
+- **Coins**: market and sentiment data exist for BTC, ETH, BNB, SOL and XRP only.
+- **One replica**: the limits per minute are counted in memory.
+- **Free model tier**: Google may use prompts sent through it to improve its products. Personal data does not belong in the chat.
+
+Events, configuration, failure cases and the MCP setup: [`services/chat-agent-service/README.md`](services/chat-agent-service/README.md).
+
+---
+
 ## Architecture
 
-The system evolved through three architectural versions:
+```mermaid
+flowchart LR
+  B["Browser"] --> N["Nginx"]
+  N --> W["web<br/>Next.js"]
+  N -- "REST" --> G["api-gateway<br/>login, routing"]
+  N -- "WebSocket" --> S["ws-gateway × 2"]
+  W -- "chat" --> C["chat-agent-service<br/>LangGraph, Gemini"]
+  G --> U["user-service"]
+  G --> Y["symbol-subscription-service"]
+  G --> E["sentiment-service<br/>Gemini or RoBERTa"]
+  G --> P["prediction-service<br/>LSTM, market data"]
+  C --> E
+  C --> P
+  C --- Q[("Qdrant")]
+  F["Yahoo, Reddit"] --> E
+  I["Binance"] --> K["collector-price"]
+  K -- "prices" --> R{{"RabbitMQ"}}
+  E -- "scores, alerts" --> R
+  R -- "prices, scores, alerts" --> S
+  R -- "prices" --> P
+  R -- "alerts" --> A["symbol-alert-service"]
+  A -- "e-mail jobs" --> R
+  R --> L["email-service"]
+  U --- D[("MongoDB")]
+  Y --- D
+  E --- D
+  C --- D
+  A --- X[("Redis")]
+```
 
-### Version 1 — Monolith
-Simple Next.js frontend communicating directly with a single backend server via API Gateway. Suitable for early development and small user counts.
+The project began as one backend, was split into services, and moved its events to RabbitMQ in the third version.
 
-### Version 2 — Microservices
-System split into independent services: `User Service`, `Sentiment Service`, `Prediction Service`. Added API Gateway for routing. AI/ML tasks separated into Python-based services.
-
-### Version 3 — Production-Ready (Current)
-![Architecture](assets/images/architecture.png)
-
-
-**Key architectural properties:**
-- **Performance**: RabbitMQ async processing + Redis caching reduce DB load and latency
-- **Scalability**: Each service scales independently; pub/sub allows new consumers without modifying publishers
-- **Reliability**: Service isolation prevents cascading failures. Alert emails go through durable RabbitMQ queues; live prices deliberately do not (see below), because a price that arrives late is already stale
+- **Events go through RabbitMQ.** A new consumer needs no change in the publisher. [`docs/messaging.md`](docs/messaging.md) lists every exchange, key and queue.
+- **Services fail one at a time.** Without Gemini the chat answers from rules and news waits for its score. Without a price feed the rest keeps working.
+- **What must not get lost is stored, what ages is not.** Alert e-mails go through durable queues. Live prices do not, because a price that arrives late is worthless.
+- **The chat agent checks the login itself.** The web app calls it directly. The other Python services check no login of their own and are reached from outside only through the gateway.
 
 ---
 
@@ -162,16 +277,16 @@ Method, every option, and the caveats for each test: [`scripts/loadtest/README.m
 | API Gateway | NestJS |
 | User Service | NestJS + TypeScript |
 | Sentiment Service | Python (FastAPI, Gemini API + optional local RoBERTa) |
-| Prediction Service | Python (PyTorch LSTM, TorchScript) |
-| Chat Agent Service | Python (FastAPI, LangGraph, Gemini function calling) |
+| Prediction Service | Python (FastAPI, PyTorch LSTM) |
+| Chat Agent Service | Python (FastAPI, LangGraph, Gemini function calling, MCP) |
 | Message Broker | RabbitMQ |
 | Primary Database | MongoDB (Mongoose) |
-| Cache | Redis |
+| Alert cooldowns | Redis |
 | Vector Database | Qdrant (news retrieval for the chat agent) |
 | Load Balancer | Nginx (IP Hash) |
 | Containerization | Docker + Docker Compose |
 | Price Data Source | Binance WebSocket & REST API |
-| News Sources | Yahoo Finance, CryptoNews, Reddit |
+| News Sources | Yahoo Finance, Reddit |
 | AI / LLM | Gemini API (chat agent + sentiment), RoBERTa encoder (local sentiment backend) |
 | Payment | VietQR |
 
@@ -179,124 +294,70 @@ Method, every option, and the caveats for each test: [`scripts/loadtest/README.m
 
 ## Database Design
 
-The system uses **MongoDB** with five main collections:
+**MongoDB** holds everything that has to survive a restart:
 
-### `users`
-Stores user credentials, roles (`user`, `vip`, `admin`), and VIP subscription metadata (`vipStatus`, `vipPlan`, `vipExpiry`).
+| Collection | Content |
+|---|---|
+| `users` | Login, role (`user`, `vip`, `admin`) and VIP status |
+| `vip_requests` | Upgrade requests with plan, amount and status |
+| `qr_configs` | Bank account and QR template for VIP payments, managed by an admin |
+| `collected_news` | Articles from Yahoo and Reddit. `analyzed` and `sentiment_id` link an article to its score |
+| `subscriptions` | Who wants alerts for which trading pair |
+| `sentiments` | One score per article: value, emotion, trading pair, reason, and the `backend` that produced it |
+| `agent_traces` | One record per chat turn: tools, tokens, cost, speed and outcome, without the question. Deleted after 30 days |
+| `checkpoints`, `checkpoint_writes` | Conversations of the chat agent. Deleted after 7 days |
 
-### `vip_requests`
-Tracks VIP upgrade requests from users including payment plan, amount, and processing status (`PENDING`, `APPROVED`, `REJECTED`).
-
-### `qr_configs`
-Admin-managed bank account and QR template configuration for monthly/yearly VIP payment generation via VietQR.
-
-### `collected_news`
-Raw news articles scraped from external sources. Includes `metadata.analyzed` flag and reference to the corresponding sentiment record.
-
-### `sentiments`
-Stores AI-generated sentiment analysis results per article: numeric `sentiment` score, emotion label, affected trading `symbol`, and the model's `reason`.
-
-### Indexes
-```js
-// Fast login lookups and duplicate checks
-userSchema.index({ email: 1 });
-userSchema.index({ username: 1 });
-
-// Efficient news queries by source, sorted newest first
-collectedNewsSchema.index({ source: 1, published_at: -1 });
-```
+**Qdrant** holds the news a second time, as one vector per article in `news_chunks`. It can be rebuilt from MongoDB at any time.
 
 ---
 
 ## Design Patterns
 
-| Pattern | Usage in TradeUS |
+| Pattern | Where |
 |---|---|
-| **Singleton** | `RedisService` — single shared Redis connection across the app |
-| **Factory** | `PaymentFactory` — creates `MonthlyPayment` or `YearlyPayment` handler by type |
-| **Dependency Injection** | NestJS `@Injectable()` — services receive dependencies via constructor |
-| **Repository** | `UserRepository` — encapsulates all Mongoose CRUD; services never touch DB directly |
-| **Observer / Pub-Sub** | `BinanceKlineClient` publishes kline events; consumers (storage, alerts, analysis) subscribe via callbacks |
-| **Adapter** | `BinanceKlineAdapter` — normalizes raw Binance data into the unified `MarketKline` interface |
-| **Builder** | `UserBuilder` / `PaymentBuilder` — fluent API for constructing complex objects step by step |
-| **Template Method** | `PassportStrategy` base class; `JwtStrategy` and `LocalStrategy` implement only their specific `validate()` logic |
-| **Strategy** | `CanActivate` interface with interchangeable guards: `JwtAuthGuard`, `RolesGuard`, `AdminGuard` |
-| **Facade** | `AuthService` — exposes `login`, `register`, `refreshTokens`, `getProfile` while hiding JWT, hashing, and microservice calls |
+| **State machine** | [`graph.py`](services/chat-agent-service/app/graph.py): one chat turn, with a loop for tools and a way out when the model fails |
+| **Publish/subscribe** | Topic exchanges between the services: [`docs/messaging.md`](docs/messaging.md) |
+| **Repository** | [`SentimentRepository`](services/sentiment-service/app/repositories/sentiment_repository.py): the only place that reads scores, so that keyword scores are filtered out once |
+| **Strategy** | Two sentiment backends behind one call; `JwtStrategy` and `LocalStrategy` for the login |
+| **Dependency injection** | NestJS providers; the chat agent gets its model as an argument, so the tests use a scripted one |
+| **Guards** | `JwtAuthGuard` and `RolesGuard` in [`packages/auth-shared`](packages/auth-shared): who may call a route |
+| **Facade** | [`AuthService`](apps/api-gateway/src/auth/auth.service.ts) hides tokens, password hashes and the calls to `user-service` |
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
-- Docker & Docker Compose
-- Node.js 18+
-- Python 3.10+
+- Docker with Compose
+- For work outside Docker: Node.js 20.9 or later and Python 3.11
+- Optional: a [Gemini API key](https://aistudio.google.com/apikey). Without one the chat answers from fixed rules and news stays unscored
 
 ### Run the full stack
 
 ```bash
 git clone https://github.com/HoangThanhMan/TradeUS.git
 cd TradeUS
-docker-compose -f docker-compose.dev.yml up --build
+cp .env.example .env          # set GEMINI_API_KEY; the rest has defaults for development
+docker compose -f docker-compose.dev.yml up -d --build
 ```
 
-This will spin up:
-- MongoDB
-- Redis
-- RabbitMQ
-- API Gateway (NestJS)
-- User Service
-- Collector Price Service
-- Sentiment Service
-- Prediction Service
-- WebSocket Gateway (×2 instances)
-- Nginx Load Balancer
-- Next.js Frontend
-
-### Environment Variables
-
-Each service has its own `.env` file. Copy from the provided `.env.example`:
+Then open http://localhost. The whole stack is heavy; to try only a part, name its services, for example the chat agent with its data:
 
 ```bash
-cp .env.example .env
+docker compose -f docker-compose.dev.yml up -d --build \
+  mongodb qdrant rabbitmq redis sentiment-service prediction-service chat-agent-service
 ```
 
-Key variables:
+`.env.example` explains every variable for the Compose files. A Python service that runs outside Docker reads its own `.env`; copy the `.env.example` next to it.
 
-```env
-# API Gateway
-JWT_SECRET=your_jwt_secret
-JWT_REFRESH_EXPIRY=7d
+### Tests
 
-# MongoDB
-MONGO_URI=mongodb://localhost:27017/tradex
-
-# Redis
-REDIS_HOST=localhost
-REDIS_PORT=6379
-
-# RabbitMQ
-RABBITMQ_URL=amqp://localhost:5672
-
-# Gemini (AI Chatbot + embeddings)
-GEMINI_API_KEY=your_gemini_api_key
-
-# Chat agent (the /api/chatbot route proxies to this service)
-CHAT_AGENT_SERVICE_URL=http://localhost:8006
-
-# Qdrant (news retrieval index)
-QDRANT_URL=http://localhost:6333
-
-# Sentiment backend: gemini (default) | local
-# `local` runs the RoBERTa encoder on CPU and needs no key. LOCAL_MODEL_VARIANT
-# picks base (the public checkpoint, currently the more accurate one) or student
-# (the LoRA fine-tune).
-SENTIMENT_BACKEND=gemini
-LOCAL_MODEL_VARIANT=base
-
-# Binance
-BINANCE_WS_URL=wss://stream.binance.com:9443
+```bash
+npm ci && npm test                                     # shared packages, gateways, services in Node
+cd services/chat-agent-service && python -m pytest     # the same in every Python service
 ```
+
+No test needs a database, a broker or an API key. CI runs them for every pull request, together with type checks and linting.
 
 ---
 
@@ -308,14 +369,14 @@ Ports are the ones published by `docker-compose.dev.yml`.
 |---|---|---|
 | `nginx` | 80 | Load balancer and single entry point |
 | `api-gateway` | 3001 | Central routing, auth, JWT validation |
-| `user-service` | 3010 | User CRUD, VIP management, Redis caching |
+| `user-service` | 3010 | Users, VIP requests, payment settings |
 | `collector-price` | — | Binance WebSocket listener, publishes to RabbitMQ |
 | `sentiment-service` | 8001 | News collection + sentiment analysis (Gemini or local RoBERTa) |
 | `prediction-service` | 8002 | LSTM model inference, RESTful prediction endpoint |
 | `email-service` | 8003 | Consumes RabbitMQ events, sends alert mail |
-| `symbol-alert-service` | 8004 | Consumes RabbitMQ alerts, stores to Redis |
+| `symbol-alert-service` | 8004 | Turns sentiment alerts into e-mails and notifications, with a cooldown in Redis |
 | `symbol-subscription-service` | 8005 | Per-user symbol subscriptions |
-| `chat-agent-service` | 8006 | Tool-calling market agent with news retrieval, SSE streaming |
+| `chat-agent-service` | 8006 | Chat agent: tools, news search, memory, SSE streaming |
 | `ws-gateway-1/2` | 3002/3003 | WebSocket gateways behind Nginx load balancer |
 | `qdrant` | 6333 | Vector index of news articles |
 | `frontend` | 3000 | Next.js web app |
@@ -342,7 +403,7 @@ Every system scored the same 150 articles through the code that scores live news
 | Gemini 3.5 Flash-Lite, short prompt | 67.3% (59–74%) | 31% | 1,275 ms | 382 / 81 |
 | Local checkpoint, `base` | 59.3% (51–67%) | 44% | 22 ms | – |
 | Local fine-tune, `student` | 54.0% (46–62%) | 18% | 26 ms | – |
-| Keyword rules (removed from the service) | 46.0% (38–54%) | 49% | 0 ms | – |
+| Keyword rules (for development only) | 46.0% (38–54%) | 49% | 0 ms | – |
 
 *(Always answering "neutral" would reach 36.7%.)*
 
@@ -356,43 +417,23 @@ Full comparison: [`eval/report.md`](services/sentiment-service/eval/report.md).
 
 `training/train_distill.py` trains LoRA adapters (rank 16) and two heads, one for the score and one for the emotion, on top of `mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis`.
 
-**The fine-tune does not beat the checkpoint it started from**, so `base` is the default. The Gemini key was suspended when the training set was exported, and its 176 rows carry labels from the keyword rules: the student learned to imitate a rule that is worse than the model it was trained from. Training it again on Gemini labels is open. First write-up, on 50 articles: [`training/report.md`](services/sentiment-service/training/report.md).
+**The fine-tune does not beat the checkpoint it started from**, so `base` is the default. The Gemini key was suspended when the training set was exported, and its 176 rows carry labels from the keyword rules: the student learned to imitate a rule that is worse than the model it was trained from. Training it again on Gemini labels is open. [Model card](services/sentiment-service/training/artifacts/lora_adapter/README.md); first write-up, on 50 articles: [`training/report.md`](services/sentiment-service/training/report.md).
 
 ### 📉 Price Prediction (LSTM)
 - Input features: OHLCV + technical indicators (RSI, MACD, Bollinger Bands) + sentiment score
 - Target: Log Return (stabilizes time series, avoids large absolute price swings)
 - Preprocessing: `RobustScaler` (IQR-based, resistant to pump/dump outliers)
 - Sliding window: 24 past candles → predict 1 future candle
-- Training: PyTorch + CUDA on Colab, Adam optimizer, MSE loss
-- Deployment: TorchScript (`.pt`) compiled model served via FastAPI microservice with zero-downtime model swapping
+- Training: PyTorch, Adam optimizer, MSE loss, in [`notebook/train_v3.ipynb`](notebook/train_v3.ipynb)
+- Serving: FastAPI loads the weights once at startup, keeps the last 200 closed candles, and refuses to predict across a gap in the data
 
-**Measured, and it does not yet beat a coin flip.** On the notebook's own chronological test split (4,995 BTCUSDT 1h bars) the model calls direction correctly on **49.1%** of bars, against a 50.9% majority-class floor, and its RMSE on log returns (0.005883) does not improve on the zero-change baseline (0.005874). The harness also scores the live serving path, which gives **49.6%**. An earlier version of the service fed the model unfinished candles and indicators on a different scale; a test now compares every live indicator with the `ta` library used in training. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md).
-
-### 💬 Grounded Chat Agent (tool calling + retrieval)
-
-`chat-agent-service` answers market questions from live system state instead of the model's own memory. Gemini is given three tools and decides which to call:
-
-| Tool | Backed by |
-|---|---|
-| `get_market_snapshot(symbol)` | `prediction-service`, measured 24-hour data |
-| `get_sentiment_summary(symbol, days?)` | `sentiment-service` |
-| `search_news(query, symbol?)` | Qdrant top-k over the `news_chunks` index |
-
-The turn is a LangGraph state machine: at most 3 tool rounds, tools of one round run concurrently, and the text streams to the browser while Gemini is still writing. Conversations are kept in MongoDB for 7 days, so "and ETH?" works. Every turn ends with a trace of the tools that ran, their arguments and duration, and the tokens used.
-
-Only signed-in users can ask, at most 5 questions a minute each. When everybody together asks more than the free model quota allows, the answer comes from fixed rules instead of an error.
-
-**Answers can be checked.** The model cites articles by number and never sees a link; the links under an answer come from the index. After the last word, every figure is compared with the tool results, and one that is not there is named in a notice.
-
-**A failure never becomes a made-up answer.** A tool that fails returns an error the model can report. When Gemini fails before the first word, a keyword planner answers from the same tools and says that no model wrote the text; when it fails later, the user sees that the answer was cut off.
-
-How it works and why: [`services/chat-agent-service/README.md`](services/chat-agent-service/README.md).
+**Measured, and it does not beat a coin flip.** On the notebook's own chronological test split (4,995 BTCUSDT 1h bars) the model calls direction correctly on **49.1%** of bars, against a 50.9% majority-class floor, and its RMSE on log returns (0.005883) does not improve on the zero-change baseline (0.005874). The harness also scores the live serving path, which gives **49.6%**. An earlier version of the service fed the model unfinished candles and indicators on a different scale; a test now compares every live indicator with the `ta` library used in training. Full write-up: [`eval/report.md`](services/prediction-service/eval/report.md); summary: [model card](services/prediction-service/models/README.md).
 
 ### 🐳 Docker Compose
 All services are containerized and declared in `docker-compose.dev.yml` with explicit network topology, port bindings, and dependency ordering. Services include infrastructure (MongoDB, Redis, RabbitMQ, Qdrant), data collection, AI/ML, backend, WebSocket cluster, and load balancer. `docker-compose.prod.yml` is the deployment variant.
 
 ### 💳 VietQR Payment
-Admin configures bank account details once via the Admin Panel. The system uses the VietQR library to encode payment metadata into a standard QR code, which is rendered on the VIP checkout page. Users scan with any Vietnamese banking app — all fields pre-populated.
+Admin configures bank account details once via the Admin Panel. The VIP checkout page shows a [VietQR](https://vietqr.io) code built from them, so a Vietnamese banking app fills in all fields after a scan. An admin approves the request once the money has arrived.
 
 ---
 

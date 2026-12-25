@@ -153,7 +153,13 @@ class TestHealth:
     """Old news is worth knowing about before a user notices."""
 
     @pytest.fixture
-    def health(self):
+    def health(self, monkeypatch, tmp_path):
+        async def probe(url, path):
+            return "healthy"
+
+        client = build_client(path=str(tmp_path))
+        monkeypatch.setattr("app.health._check_http_service", probe)
+        monkeypatch.setattr("app.health.qdrant", lambda: client)
         yield lambda: TestClient(app).get("/health").json()["checks"]["news_index"]
         del app.state.indexer
 

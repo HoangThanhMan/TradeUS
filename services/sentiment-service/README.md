@@ -1,11 +1,13 @@
 # Sentiment Service
 
-A FastAPI-based microservice for AI-powered market sentiment analysis in the TradeUS platform.
+Collects crypto news, scores the mood of every article with Gemini or a local model, and publishes the scores and alerts.
+
+How well the backends agree with the labels is in [`eval/report.md`](eval/report.md), and what the fine-tuned local model is worth in its [model card](training/artifacts/lora_adapter/README.md).
 
 ## Prerequisites
 
-- Python 3.10+
-- pip or Poetry
+- Python 3.11
+- pip
 
 ## Installation
 
@@ -49,9 +51,9 @@ The service includes an automatic news collection scheduler that runs every 5 mi
 | `COLLECTION_ANALYZE_IMMEDIATELY` | `true` | Analyze news immediately after collection |
 
 The scheduler automatically:
-- Collects news from Reddit and Yahoo Finance every 5 minutes
+- Collects news from Yahoo Finance every 5 minutes, and from Reddit when its credentials are set
 - Stores new articles in MongoDB with duplicate detection (based on `source_id`)
-- Analyzes sentiment for new articles using Google Gemini AI
+- Scores new articles with the backend in `SENTIMENT_BACKEND`. When Gemini fails, nothing is stored and the articles wait for a later run
 - Publishes results to RabbitMQ for other services
 
 ## Running Locally
@@ -69,8 +71,10 @@ python -m app.main
 ### Production Mode
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 4
+uvicorn app.main:app --host 0.0.0.0 --port 8001
 ```
+
+Keep it to one worker while the scheduler is on: every worker would collect and score the same news.
 
 ## API Endpoints
 
@@ -87,6 +91,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 4
 | `/sentiments/{id}` | GET | Get sentiment by ID |
 | `/sentiments/symbol/{symbol}` | GET | Get sentiments by symbol |
 | `/sentiments/` | GET | Get recent sentiments |
+| `/sentiments/negative/today` | GET | Get today's negative sentiments |
 | `/sentiments/symbol/{symbol}/average` | GET | Get average sentiment |
 | `/sentiments/batch` | POST | Batch analyze articles |
 | `/collect/reddit` | POST | Collect from Reddit |
@@ -117,7 +122,7 @@ GET {{base_url}}/info
     "sentiment_analysis": "active",
     "llm_provider": "gemini",
     "database": "mongodb",
-    "reddit_collector": "mock",
+    "reddit_collector": "not configured",
     "yahoo_collector": "active"
   },
   "status": {
@@ -163,9 +168,12 @@ Content-Type: application/json
   "sentiment": 0.92,
   "emotion": "Excitement",
   "reason": "High enthusiasm around BTCUSDT developments and announcements.",
+  "backend": "gemini",
   "created_at": "2026-01-15T04:45:24.378598"
 }
 ```
+
+Khi không có model nào chấm được bài, endpoint trả về 503 và không lưu gì.
 
 #### 2.2 Lấy danh sách sentiment gần đây
 
@@ -176,27 +184,25 @@ GET {{base_url}}/sentiments/?limit=10&skip=0
 **Query Parameters:**
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|
-| `limit` | int | 10 | Số lượng kết quả |
+| `limit` | int | 20 | Số lượng kết quả (tối đa 100) |
 | `skip` | int | 0 | Số bản ghi bỏ qua (pagination) |
 
 **Response:**
 ```json
-{
-  "value": [
-    {
-      "id": "696871569172db6bb87d46fd",
-      "title": "Small-cap gains, silver's new record, bitcoin: Market Takeaways",
-      "published": "2026-01-14T22:17:00",
-      "link": "https://finance.yahoo.com/...",
-      "symbol": "BTCUSDT",
-      "sentiment": 0.33,
-      "emotion": "Optimism",
-      "reason": "Positive outlook for BTCUSDT based on favorable market conditions.",
-      "created_at": "2026-01-15T04:47:18.588000"
-    }
-  ],
-  "Count": 1
-}
+[
+  {
+    "id": "696871569172db6bb87d46fd",
+    "title": "Small-cap gains, silver's new record, bitcoin: Market Takeaways",
+    "published": "2026-01-14T22:17:00",
+    "link": "https://finance.yahoo.com/...",
+    "symbol": "BTCUSDT",
+    "sentiment": 0.33,
+    "emotion": "Optimism",
+    "reason": "Positive outlook for BTCUSDT based on favorable market conditions.",
+    "backend": "gemini",
+    "created_at": "2026-01-15T04:47:18.588000"
+  }
+]
 ```
 
 #### 2.3 Lấy sentiment theo symbol
@@ -208,16 +214,18 @@ GET {{base_url}}/sentiments/symbol/BTCUSDT?limit=5
 #### 2.4 Lấy sentiment trung bình theo symbol
 
 ```
-GET {{base_url}}/sentiments/symbol/BTCUSDT/average
+GET {{base_url}}/sentiments/symbol/BTCUSDT/average?days=7
 ```
+
+`days` từ 1 đến 90, mặc định 7. Không có dữ liệu thì trả về 404.
 
 **Response:**
 ```json
 {
   "symbol": "BTCUSDT",
   "average_sentiment": 0.75,
-  "count": 10,
-  "period": "24h"
+  "sample_count": 10,
+  "period_days": 7
 }
 ```
 
@@ -234,24 +242,22 @@ POST {{base_url}}/sentiments/batch
 Content-Type: application/json
 ```
 
-**Body:**
+**Body** (tối đa 10 bài):
 ```json
-{
-  "articles": [
-    {
-      "title": "Ethereum hits new ATH",
-      "content": "Ethereum price surges to $5000...",
-      "link": "https://example.com/eth-ath",
-      "published_date": "2026-01-15T08:00:00Z"
-    },
-    {
-      "title": "Solana network outage concerns",
-      "content": "Solana experienced downtime...",
-      "link": "https://example.com/sol-outage",
-      "published_date": "2026-01-15T09:00:00Z"
-    }
-  ]
-}
+[
+  {
+    "title": "Ethereum hits new ATH",
+    "content": "Ethereum price surges to $5000...",
+    "link": "https://example.com/eth-ath",
+    "published_date": "2026-01-15T08:00:00Z"
+  },
+  {
+    "title": "Solana network outage concerns",
+    "content": "Solana experienced downtime...",
+    "link": "https://example.com/sol-outage",
+    "published_date": "2026-01-15T09:00:00Z"
+  }
+]
 ```
 
 ---
@@ -327,7 +333,7 @@ Content-Type: application/json
 | `time_filter` | Bộ lọc thời gian: hour, day, week, month, year, all |
 | `limit` | Số bài viết tối đa mỗi subreddit |
 
-> **Lưu ý:** Cần cấu hình `REDDIT_CLIENT_ID` và `REDDIT_CLIENT_SECRET` trong `.env` để dùng Reddit thật. Nếu không có, service sẽ dùng mock data.
+> **Lưu ý:** Cần cấu hình `REDDIT_CLIENT_ID` và `REDDIT_CLIENT_SECRET` trong `.env`. Nếu không có, scheduler bỏ qua Reddit và endpoint này trả về lỗi 500.
 
 #### 3.3 Thu thập từ tất cả nguồn
 
@@ -368,11 +374,13 @@ GET {{base_url}}/collect/status
 
 | Score Range | Interpretation | Emotion Examples |
 |-------------|----------------|------------------|
-| 0.7 → 1.0 | Rất tích cực (Bullish) | Excitement, Euphoria |
-| 0.3 → 0.7 | Tích cực | Optimism, Hope |
-| -0.3 → 0.3 | Trung lập | Neutral, Uncertainty |
-| -0.7 → -0.3 | Tiêu cực | Pessimism, Concern |
-| -1.0 → -0.7 | Rất tiêu cực (Bearish) | Fear, Panic |
+| 0.7 → 1.0 | Rất tích cực (Bullish) | Excitement, Greed |
+| 0.3 → 0.7 | Tích cực | Optimism |
+| -0.3 → 0.3 | Trung lập | Không có nhãn riêng: model chọn cảm xúc gần nhất |
+| -0.7 → -0.3 | Tiêu cực | Pessimism |
+| -1.0 → -0.7 | Rất tiêu cực (Bearish) | Fear, Anger |
+
+Các khoảng điểm chỉ để đọc cho dễ. Phần đánh giá dùng mốc khác: trên 0.2 là tích cực, dưới -0.2 là tiêu cực.
 
 ---
 
@@ -396,5 +404,5 @@ collectors (Reddit, Yahoo) on a schedule or via the `/collect` API. See
 
 ```bash
 # Run in root directory
-docker-compose -f docker-compose.dev.yml up -d sentiment-service
+docker compose -f docker-compose.dev.yml up -d sentiment-service
 ```

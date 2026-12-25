@@ -1,22 +1,22 @@
 # Prediction Service
 
-Real-time cryptocurrency price prediction service using LSTM models with price and sentiment data.
+Serves an experimental LSTM for the next hourly BTCUSDT return, and measured market data for the chat agent. The model does not beat chance on direction; read its [model card](models/README.md) before using the output.
 
 ## Overview
 
 The Prediction Service is part of the TradeUS microservices architecture. It:
 
-1. **Subscribes** to real-time price data from `collector-price` via RabbitMQ
-2. **Receives** sentiment analysis results from `sentiment-service` via RabbitMQ
-3. **Predicts** future prices using a trained LSTM model
-4. **Publishes** predictions back to RabbitMQ for real-time UI updates
+1. **Subscribes** to the prices `collector-price` publishes and keeps the last 200 closed hourly candles of each pair
+2. **Reads** the current news sentiment from `sentiment-service` over HTTP
+3. **Predicts** the next hourly return of BTCUSDT
+4. **Reports** the last close, 24-hour change, range, RSI and volatility of every pair it holds
 
 ## Architecture
 
 ```
 ┌─────────────────┐     RabbitMQ      ┌────────────────────┐
 │ collector-price │ ───────────────▶  │ prediction-service │
-└─────────────────┘   price.exchange  │                    │
+└─────────────────┘   tradex.prices   │                    │
                                       │  ┌──────────────┐  │
                                       │  │ LSTM Model   │  │
 ┌──────────────────┐   HTTP API       │  │              │  │
@@ -116,11 +116,12 @@ SENTIMENT_SERVICE_URL=http://localhost:8001
 
 ### Training the Model
 
-Use the Jupyter notebook at `notebook/train_v2.ipynb` to train the model:
+Use the Jupyter notebook at `notebook/train_v3.ipynb` to train the model:
 
 1. Prepare sentiment data (CSV with Date and Accurate Sentiments columns)
 2. Run all cells in the notebook
-3. Model will be saved to `services/prediction-service/models/`
+3. Copy the saved file to `services/prediction-service/models/crypto_predictor_btcusdt.pt`
+4. Run `python -m app.ml.evaluate` and update the [model card](models/README.md)
 
 ### Running
 
@@ -129,8 +130,10 @@ Use the Jupyter notebook at `notebook/train_v2.ipynb` to train the model:
 uvicorn app.main:app --reload --port 8002
 
 # Production
-uvicorn app.main:app --host 0.0.0.0 --port 8002 --workers 4
+uvicorn app.main:app --host 0.0.0.0 --port 8002
 ```
+
+Keep it to one worker. The candles live in the memory of the process, and several workers would share one queue, so each would see only part of the prices.
 
 ## Docker
 
@@ -144,24 +147,15 @@ docker run -p 8002:8002 --env-file .env tradeus/prediction-service
 
 ## RabbitMQ Exchanges
 
-### Subscribed (from collector-price)
-- `price.exchange` (topic) - Price updates from collector
-  - Routing key: `price.update.#`
+The reference for all queues is [`docs/messaging.md`](../../docs/messaging.md).
 
-### Published
-- `prediction.exchange` (topic) - Prediction results (optional, for real-time broadcasting)
-  - Routing key: `prediction.{symbol}.{interval}`
-  - Routing key: `prediction.alert.{symbol}`
+- Subscribed: `tradex.prices` (topic), routing key `price.#`
+- Published: `prediction.exchange` (topic), routing key `prediction.{symbol}.{interval}`; nothing consumes it yet
 
-## HTTP APIs
+## HTTP APIs it calls
 
-### Consumed (from sentiment-service)
-- `GET /api/sentiments/latest?symbol={symbol}` - Get latest sentiment
-
-### Exposed (for API Gateway)
-- `GET /api/predictions/predict?symbol={symbol}&interval={interval}` - Get prediction
-- `GET /api/predictions/buffer-status` - Check data buffer status
-- `GET /api/predictions/model-info` - Get model information
+- `sentiment-service`: `GET /sentiments/symbol/{symbol}`
+- Binance spot REST API: hourly candles at startup and after a gap
 
 ## Response Format
 
