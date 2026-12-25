@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import os
 import sys
@@ -98,7 +99,11 @@ def main() -> None:
     print(f"\n{args.collection}: {total} points | embedder {embedder.name}\n")
 
     queries = SELF_TEST_QUERIES if args.self_test else [args.query]
-    for query in queries:
+
+    async def embed_queries() -> list[list[float]]:
+        return [await embedder.embed_query(query) for query in queries]
+
+    for query, vector in zip(queries, asyncio.run(embed_queries()), strict=True):
         label = f'"{query}"'
         if args.symbol:
             label += f"  [symbol={args.symbol.upper()}]"
@@ -107,7 +112,7 @@ def main() -> None:
             search(
                 client,
                 args.collection,
-                embedder.embed_query(query),
+                vector,
                 limit=args.limit,
                 symbol=args.symbol,
             ),

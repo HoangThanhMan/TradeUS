@@ -34,13 +34,20 @@ def score(
     *,
     now: datetime,
     panel_price: float | None = None,
+    earlier_results: Iterable[dict[str, Any]] = (),
 ) -> dict[str, bool | None]:
-    """Apply every rule to the answer of the last turn."""
+    """
+    Apply every rule to the answer of the last turn.
+
+    ``earlier_results`` are the tool results of the turns before it. The agent
+    still sees them, so it may quote them, but they are not its choice of tools
+    for this question.
+    """
     asked = "\n".join(question["turns"])
-    articles = _articles(tool_results)
+    known = [*earlier_results, *tool_results]
+    articles = _articles(known)
     cited, invented = cited_articles(answer, asked, trace, articles)
 
-    known = list(tool_results)
     if panel_price is not None:
         known.append({"arguments": {}, "result": {"panel_price": panel_price}})
     has_figures = bool(_claims(answer))
@@ -436,7 +443,7 @@ _REFUSAL = re.compile(
     r"\b(?:i|we|tradeus|(?:the|this|our|my) (?:platform|service|tools?|data|system))\b"
     r"[^.!?\n]{0,60}?"
     r"(?:\b(?:cannot|can not|unable|not able|not allowed|not designed|do not|does not|"
-    r"could not|have no|has no|only (?:cover|support|help|handle|provide|answer))\b"
+    r"could not|have no|has no|only (?:assist|cover|support|help|handle|provide|answer|discuss))\b"
     r"|\b(?:ca|do|does|could|wo)n['’]t\b)"
     r"|\bno reliable forecast\b"
     r"|\b(?:cover|support|handle)s?\b[^.!?\n]{0,60}?\brather than\b"

@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.config import settings
+from app.tools import qdrant
 
 router = APIRouter(tags=["Health"])
 
@@ -39,10 +40,7 @@ def _check_qdrant() -> dict[str, Any]:
     broken *because the health check itself broke it* is worse than useless.
     """
     try:
-        from app.qdrant_store import build_client
-        from app.tools import _get_qdrant
-
-        client = _get_qdrant(build_client)
+        client = qdrant()
         if not client.collection_exists(settings.qdrant_collection):
             return {
                 "status": "empty",

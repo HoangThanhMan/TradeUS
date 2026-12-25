@@ -1,20 +1,22 @@
 """
 Chat endpoints.
 
-``POST /chat`` streams the grounded answer as SSE, in the exact wire format
-``apps/web`` already consumes. ``POST /chat/debug`` returns the same answer plus
-the full tool trace as ordinary JSON, which is what makes "did it really call
-the tools?" a question you can answer with curl.
+``POST /chat`` streams the answer as Server-Sent Events. ``POST /chat/debug``
+returns the whole answer with its trace as JSON, for curl.
 """
 
+import json
 import logging
-from typing import Any
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from typing import Annotated, Any
+from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent import answer, stream_answer
+from app.agent import Agent
 
 logger = logging.getLogger(__name__)
 
@@ -22,54 +24,59 @@ router = APIRouter(tags=["Chat"])
 
 
 class ChatRequest(BaseModel):
-    """Request body — matches what the existing frontend already posts."""
+    """One message from the chat panel."""
 
     message: str = Field(..., min_length=1, max_length=4000)
-    symbol: str = Field(default="BTCUSDT")
-    currentPrice: float | None = Field(  # noqa: N815 - frontend's casing
-        default=None, description="Price shown in the panel, for context"
+    symbol: str = "BTCUSDT"
+    currentPrice: float | None = None  # noqa: N815 - the web app's casing
+    conversationId: UUID | None = Field(  # noqa: N815
+        default=None, description="Continues that conversation; without it nothing is remembered"
     )
 
+    def options(self) -> dict[str, Any]:
+        """Everything ``Agent.run_turn`` takes besides the message."""
+        return {
+            "symbol": self.symbol,
+            "current_price": self.currentPrice,
+            "thread_id": str(self.conversationId) if self.conversationId else None,
+        }
 
-class ChatDebugResponse(BaseModel):
-    """Non-streaming response with the tool trace attached."""
 
-    answer: str
-    trace: dict[str, Any]
+def get_agent(request: Request) -> Agent:
+    """The agent created at startup."""
+    return request.app.state.agent
+
+
+AgentDependency = Annotated[Agent, Depends(get_agent)]
 
 
 @router.post("/chat")
-async def chat(request: ChatRequest) -> StreamingResponse:
-    """
-    Stream a grounded answer as Server-Sent Events.
-
-    Emits ``data: {"text": "..."}`` chunks then ``data: [DONE]``, so
-    ``ChatbotPanel.tsx`` works against this unchanged.
-    """
-    logger.info(
-        "chat: symbol=%s price=%s message=%r",
-        request.symbol,
-        request.currentPrice,
-        request.message[:120],
-    )
-
+async def chat(body: ChatRequest, agent: AgentDependency) -> StreamingResponse:
+    """Stream the answer: ``data: {event}`` lines, then ``data: [DONE]``."""
     return StreamingResponse(
-        stream_answer(request.message, request.symbol, request.currentPrice),
+        _event_stream(agent.run_turn(body.message, **body.options())),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            # Nginx buffers proxied responses by default, which would hold the
-            # whole answer back and destroy the streaming effect.
-            "X-Accel-Buffering": "no",
+            "X-Accel-Buffering": "no",  # nginx would hold the answer back
         },
     )
 
 
-@router.post("/chat/debug", response_model=ChatDebugResponse)
-async def chat_debug(request: ChatRequest) -> ChatDebugResponse:
-    """Same answer, returned whole, with the tool trace — for demos and tests."""
-    text, trace = await answer(
-        request.message, request.symbol, request.currentPrice
-    )
-    return ChatDebugResponse(answer=text, trace=trace.as_dict())
+@router.post("/chat/debug")
+async def chat_debug(body: ChatRequest, agent: AgentDependency) -> dict[str, Any]:
+    """The same answer, returned whole with its trace."""
+    text, trace = await agent.answer(body.message, **body.options())
+    return {"answer": text, "trace": trace}
+
+
+async def _event_stream(events: AsyncIterator[dict[str, Any]]) -> AsyncIterator[str]:
+    """Frame events for the browser; the stream ends with ``[DONE]`` even on a bug."""
+    try:
+        async with aclosing(events):
+            async for event in events:
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    except Exception:
+        logger.exception("Chat turn failed")
+        yield 'data: {"notice": "The assistant could not complete that request."}\n\n'
+    yield "data: [DONE]\n\n"

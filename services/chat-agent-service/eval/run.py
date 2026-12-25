@@ -1,7 +1,7 @@
 """
 Ask the agent the evaluation questions and save the raw answers.
 
-    GEMINI_API_KEY=... python -m eval.run --name v0_loop --split dev
+    GEMINI_API_KEY=... python -m eval.run --name my_change --split dev
 
 Answers go to ``eval/results/<name>.jsonl``. Running the same command again
 continues where it stopped, which matters on the free tier: a full run needs
@@ -17,11 +17,22 @@ import json
 import sys
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+
+from google.genai import types
+from langgraph.checkpoint.memory import InMemorySaver
+
+from app.agent import Agent
+from app.config import settings
+from app.embeddings import build_embedder
+from app.llm import Final, LLMClient, TextDelta
+from app.main import build_llm
+from eval.world import FrozenWorld
 
 HERE = Path(__file__).parent
 QUESTIONS_PATH = HERE / "questions.jsonl"
@@ -96,7 +107,8 @@ async def run_questions(
         for attempt in range(1, MAX_ATTEMPTS + 1):
             await pacer.wait()
             record = await ask(question)
-            if record["trace"]["backend"] != "rules":
+            error = record["trace"]["error"]
+            if not error:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("a", encoding="utf-8") as file:
                     file.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -104,13 +116,12 @@ async def run_questions(
                 print(f"{question['id']}  {record['latency_ms'] / 1000:.1f}s", flush=True)
                 break
 
-            # The keyword fallback answered. That is not the agent under test.
-            error = record["trace"]["error"] or ""
+            # The rules answered, or the answer was cut off. Either way it says
+            # nothing about the agent under test.
             if "PerDay" in error:
                 outcome.stopped = True
                 return outcome
-            # Only the error type: Google repeats the API key in some messages.
-            print(f"{question['id']}  attempt {attempt}: {error.split(':')[0]}", flush=True)
+            print(f"{question['id']}  attempt {attempt}: {error}", flush=True)
             if attempt < MAX_ATTEMPTS:
                 await sleep(RETRY_WAIT_SECONDS)
         else:
@@ -131,62 +142,92 @@ def read_records(path: Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def _measure_model_calls(pacer: Pacer) -> dict[str, int]:
-    """Count calls and tokens at the SDK, so the agent itself stays unchanged."""
-    import google.generativeai as genai
+class PacedLLM:
+    """The real model, with its calls counted for the quota and the report."""
 
-    usage = {"prompt": 0, "output": 0, "llm_calls": 0}
-    original = genai.GenerativeModel.generate_content_async
+    def __init__(self, llm: LLMClient, pacer: Pacer) -> None:
+        self._llm = llm
+        self._pacer = pacer
+        self.calls = 0
 
-    async def measured(self: Any, *args: Any, **kwargs: Any) -> Any:
-        pacer.record()
-        usage["llm_calls"] += 1
-        response = await original(self, *args, **kwargs)
-        tokens = response.usage_metadata
-        usage["prompt"] += tokens.prompt_token_count
-        # The difference also contains thinking tokens, which are billed as output.
-        usage["output"] += tokens.total_token_count - tokens.prompt_token_count
-        return response
+    def stream(
+        self, contents: list[types.Content], *, system: str, allow_tools: bool
+    ) -> AsyncIterator[TextDelta | Final]:
+        """Same interface as the model it wraps."""
+        self._pacer.record()
+        self.calls += 1
+        return self._llm.stream(contents, system=system, allow_tools=allow_tools)
 
-    genai.GenerativeModel.generate_content_async = measured
-    return usage
+
+async def ask_agent(
+    agent: Agent, llm: PacedLLM, world: FrozenWorld, question: dict[str, Any]
+) -> Record:
+    """Ask every turn in one conversation and measure the last one."""
+    panel_price = world.panel_price(question["symbol"])
+    thread_id = uuid4().hex
+    earlier_calls: list[dict[str, Any]] = []
+    world.take_calls()
+
+    for turn in question["turns"]:
+        earlier_calls += world.take_calls()
+        llm.calls = 0
+        answer = ""
+        first_text_ms = None
+        started = time.perf_counter()
+        async for event in agent.run_turn(
+            turn,
+            symbol=question["symbol"],
+            current_price=panel_price,
+            thread_id=thread_id,
+        ):
+            if "text" in event:
+                first_text_ms = first_text_ms or _ms_since(started)
+                answer += event["text"]
+        latency_ms = _ms_since(started)
+        trace = event["trace"]
+        if trace["error"]:
+            break  # the next turn would build on an answer the model did not give
+
+    tokens = trace["usage"]
+    return {
+        "id": question["id"],
+        "answer": answer,
+        "trace": trace,
+        "calls": world.take_calls(),
+        "earlier_calls": earlier_calls,
+        "latency_ms": latency_ms,
+        "first_text_ms": first_text_ms,
+        "usage": {
+            "prompt": tokens["prompt"],
+            "output": tokens["output"] + tokens["thoughts"],  # both are billed as output
+            "llm_calls": llm.calls,
+        },
+        "model": settings.gemini_model,
+        "now": world.now.isoformat(),
+        "panel_price": panel_price,
+        "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 async def run(name: str, split: str) -> Outcome:
     """Run one split against the frozen data."""
-    from app.agent import answer
-    from app.config import settings
-    from app.embeddings import build_embedder
-    from eval.world import FrozenWorld
-
-    if not settings.gemini_api_key:
-        raise SystemExit("GEMINI_API_KEY is not set")
+    model = build_llm()
+    if model is None:
+        raise SystemExit("GEMINI_API_KEY is not set, or AGENT_BACKEND is rules")
 
     questions = [q for q in read_records(QUESTIONS_PATH) if split in ("all", q["split"])]
     pacer = Pacer()
-    usage = _measure_model_calls(pacer)
+    llm = PacedLLM(model, pacer)
+    agent = Agent(llm, InMemorySaver)
 
     with FrozenWorld.load(build_embedder("gemini")) as world:
 
         async def ask(question: dict[str, Any]) -> Record:
-            usage.update(prompt=0, output=0, llm_calls=0)
-            world.take_calls()
-            panel_price = world.panel_price(question["symbol"])
-            started = time.perf_counter()
-            # This agent has no memory: earlier turns cannot change the answer.
-            text, trace = await answer(question["turns"][-1], question["symbol"], panel_price)
-            return {
-                "id": question["id"],
-                "answer": text,
-                "trace": trace.as_dict(),
-                "calls": world.take_calls(),
-                "latency_ms": round((time.perf_counter() - started) * 1000),
-                "usage": dict(usage),
-                "model": settings.gemini_model,
-                "now": world.now.isoformat(),
-                "panel_price": panel_price,
-                "asked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
+            return await ask_agent(agent, llm, world, question)
 
         return await run_questions(questions, ask, RESULTS_DIR / f"{name}.jsonl", pacer=pacer)
 
@@ -194,7 +235,7 @@ async def run(name: str, split: str) -> Outcome:
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("--name", required=True, help="result file name, e.g. v0_loop")
+    parser.add_argument("--name", required=True, help="result file name, e.g. v1_graph")
     parser.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     args = parser.parse_args()
 

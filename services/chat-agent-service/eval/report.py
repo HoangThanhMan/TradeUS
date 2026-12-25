@@ -52,6 +52,7 @@ def summarise(
             record["calls"],
             now=datetime.fromisoformat(record["now"]),
             panel_price=record["panel_price"],
+            earlier_results=record.get("earlier_calls", []),
         )
         checks["all_ok"] = all(result is not False for result in checks.values())
         for check, result in checks.items():
@@ -66,12 +67,16 @@ def summarise(
         group[1] += 1
 
     rows = [record for _, record in answered]
+    # The first version sent nothing before its whole answer was ready.
+    first_text = [r.get("first_text_ms", r["latency_ms"]) for r in rows]
     return {
         "asked": len(asked),
         "answered": len(answered),
         "metrics": {check: tuple(counts) for check, counts in metrics.items()},
         "groups": {name: tuple(counts) for name, counts in groups.items()},
         "failures": failures,
+        "first_text_p50": percentile(first_text, 50) if rows else None,
+        "first_text_p95": percentile(first_text, 95) if rows else None,
         "latency_p50": percentile([r["latency_ms"] for r in rows], 50) if rows else None,
         "latency_p95": percentile([r["latency_ms"] for r in rows], 95) if rows else None,
         "usage": {
@@ -123,7 +128,9 @@ def render(questions: list[dict[str, Any]], runs: dict[str, list[dict[str, Any]]
         lines.append(
             _row("Answers", [f"{s['answered']}/{s['asked']}" for s in summaries.values()])
         )
-        lines.append(_row("Latency p50 / p95", [_latency(s) for s in summaries.values()]))
+        for label, key in (("First text", "first_text"), ("Whole answer", "latency")):
+            cells = [_seconds(s, key) for s in summaries.values()]
+            lines.append(_row(f"{label} after, p50 / p95", cells))
         lines.append(_row("Tokens in / out per answer", [_tokens(s) for s in summaries.values()]))
         lines.append(_row("Model calls per answer", [_calls(s) for s in summaries.values()]))
 
@@ -151,10 +158,10 @@ def _rate(passed: int, total: int) -> str:
     return f"{passed}/{total} ({passed / total:.0%}, {low * 100:.0f}–{high * 100:.0f})"
 
 
-def _latency(summary: dict[str, Any]) -> str:
+def _seconds(summary: dict[str, Any], key: str) -> str:
     if not summary["answered"]:
         return "–"
-    return f"{summary['latency_p50'] / 1000:.1f} s / {summary['latency_p95'] / 1000:.1f} s"
+    return f"{summary[f'{key}_p50'] / 1000:.1f} s / {summary[f'{key}_p95'] / 1000:.1f} s"
 
 
 def _tokens(summary: dict[str, Any]) -> str:

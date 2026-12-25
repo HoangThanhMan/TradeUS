@@ -82,14 +82,18 @@ services:
       - tradex-network
 
   qdrant:
-    image: qdrant/qdrant:v1.12.4
+    # Same minor version as qdrant-client in chat-agent-service.
+    image: qdrant/qdrant:v1.21.0
     container_name: tradex-qdrant
     restart: unless-stopped
     ports:
       - "127.0.0.1:6333:6333" # REST API + dashboard at http://localhost:6333/dashboard
       - "127.0.0.1:6334:6334" # gRPC
     volumes:
-      - qdrant_data:/qdrant/storage
+      # Qdrant cannot skip minor versions when it upgrades stored data, so 1.21
+      # has its own volume. The old qdrant_data can be deleted once
+      # scripts.ingest_news has filled this one.
+      - qdrant_news:/qdrant/storage
     healthcheck:
       # The qdrant image ships neither curl nor wget, so probe the REST port
       # over bash's /dev/tcp instead of HTTP.
@@ -503,4 +507,4 @@ volumes:
   rabbitmq_data:
   mongodb_data:
   redis_data:
-  qdrant_data:
+  qdrant_news:
