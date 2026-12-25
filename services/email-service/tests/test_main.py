@@ -40,7 +40,9 @@ def test_health_503_when_rabbitmq_is_disconnected(client: TestClient, rabbitmq: 
     assert response.json()["checks"]["rabbitmq"] == "disconnected"
 
 
-def test_health_ok_when_rabbitmq_is_disabled(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_health_ok_when_rabbitmq_is_disabled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(settings, "enable_rabbitmq", False)
     response = client.get("/health")
     assert response.status_code == 200
