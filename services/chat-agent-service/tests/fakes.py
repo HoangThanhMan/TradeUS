@@ -1,16 +1,34 @@
-"""Stand-ins for the language model and the data, shared by the tests."""
+"""Stand-ins for the language model, the data and the login, shared by the tests."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+import jwt
 from google.genai import types
 
-from app.llm import Final, TextDelta, Usage
+from app.llm import Final, TextDelta, ToolUse, Usage
 from eval.world import FrozenWorld
 
 USAGE = Usage(prompt=100, output=20, thoughts=0, cached=0)
+JWT_SECRET = "a-test-secret-of-at-least-32-bytes"
+
+
+def bearer(
+    user: str = "user-1", *, secret: str = JWT_SECRET, algorithm: str = "HS256", **claims: Any
+) -> dict[str, str]:
+    """The login header the web app sends; a claim set to None is left out."""
+    payload = {
+        "userId": user,
+        "email": "user@example.com",
+        "role": "user",
+        "exp": time.time() + 900,
+        **claims,
+    }
+    payload = {name: value for name, value in payload.items() if value is not None}
+    return {"Authorization": f"Bearer {jwt.encode(payload, secret, algorithm=algorithm)}"}
 
 
 @dataclass
@@ -19,7 +37,7 @@ class Request:
 
     contents: list[types.Content]
     system: str
-    allow_tools: bool
+    tool_use: ToolUse
 
 
 def call(name: str, **arguments: Any) -> types.Part:
@@ -45,10 +63,10 @@ class FakeLLM:
         self.cancelled = False
 
     async def stream(
-        self, contents: list[types.Content], *, system: str, allow_tools: bool
+        self, contents: list[types.Content], *, system: str, tool_use: ToolUse
     ) -> AsyncIterator[TextDelta | Final]:
         """Same interface as ``GeminiClient.stream``."""
-        self.requests.append(Request(list(contents), system, allow_tools))
+        self.requests.append(Request(list(contents), system, tool_use))
         parts: list[types.Part] = []
         try:
             for step in self.replies.pop(0):
@@ -128,3 +146,41 @@ class StubEmbedder:
 def tiny_world() -> FrozenWorld:
     """One pair and three articles behind the real tools."""
     return FrozenWorld(FIXTURES, VECTORS, StubEmbedder())
+
+
+# Tool calls with their results, as the evaluation and the checks receive them.
+SNAPSHOT = {
+    "name": "get_market_snapshot",
+    "arguments": {"symbol": "BTCUSDT"},
+    "result": {
+        "symbol": "BTCUSDT",
+        "interval": "1h",
+        "as_of": "2026-12-25T06:00:00Z",
+        "last_close": 49372.12,
+        "change_24h_pct": -1.5231,
+        "high_24h": 95000.4,
+        "low_24h": 47210.0,
+        "rsi_14": 61.38,
+        "volatility_24h_pct": 0.4127,
+    },
+}
+
+FRESH = {
+    "title": "SOL Strategies Sells 35% of its Solana Holdings to Repay Debt",
+    "link": "https://finance.yahoo.com/news/sol-strategies-170800.html",
+    "symbol": "SOLUSDT",
+    "published_at": "2026-12-24T17:08:00",
+    "summary": "The company sold $2.57M of tokens after 17 months.",
+}
+OLD = {
+    "title": "Solana Foundation launches solana.ai so AI agents can trade",
+    "link": "https://finance.yahoo.com/news/solana-ai-193100.html",
+    "symbol": "SOLUSDT",
+    "published_at": "2026-11-23T19:31:00",
+    "summary": "A hub where AI agents can pay for online services in USDC.",
+}
+NEWS = {
+    "name": "search_news",
+    "arguments": {"query": "solana", "symbol": "SOLUSDT"},
+    "result": {"count": 2, "results": [FRESH, OLD]},
+}

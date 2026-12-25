@@ -47,6 +47,7 @@ from app.qdrant_store import (  # noqa: E402
     point_id_for,
     upsert_chunks,
 )
+from app.sources import is_web_link  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ def load_articles(
         for doc in client[database][collection].find({}):
             link = doc.get("link")
             title = (doc.get("title") or "").strip()
-            if not link or not title or link in seen:
+            if not is_web_link(link) or not title or link in seen:
                 continue
             seen.add(link)
 

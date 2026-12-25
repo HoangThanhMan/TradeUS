@@ -1,12 +1,14 @@
 """
-Score saved answers and write the comparison to ``eval/report.md``.
+Score the saved answers of every version and write ``eval/report.md``.
 
-    python -m eval.report v0_loop v1_graph
+    python -m eval.report                     # rewrites the report
+    python -m eval.report v0_loop my_change   # only prints a comparison
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from statistics import mean
@@ -16,6 +18,17 @@ from eval.metrics import score, wilson
 from eval.run import QUESTIONS_PATH, RESULTS_DIR, read_records
 
 REPORT_PATH = Path(__file__).parent / "report.md"
+
+# Result files in the report, oldest first.
+VERSIONS = {
+    "v0_loop": "The first agent: one long loop, no memory, answers sent when complete",
+    "v1_graph": "Rebuilt on LangGraph with a new prompt, memory and streaming",
+    "v2_guard": "Numbered sources and a check of every figure",
+}
+
+# US dollars for a million tokens in and out, paid tier, 25 December 2026:
+# https://ai.google.dev/gemini-api/docs/pricing
+PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50)}
 
 CHECKS = {
     "all_ok": "Every check below that applies",
@@ -83,7 +96,20 @@ def summarise(
             key: mean(r["usage"][key] for r in rows) if rows else None
             for key in ("prompt", "output", "llm_calls")
         },
+        "cost_usd": _cost(rows),
     }
+
+
+def _cost(rows: list[dict[str, Any]]) -> float | None:
+    """Mean list price of an answer; None when the price of a model is not known."""
+    if not rows or any(row.get("model") not in PRICES for row in rows):
+        return None
+    costs = []
+    for row in rows:
+        per_input, per_output = PRICES[row["model"]]
+        usage = row["usage"]
+        costs.append((usage["prompt"] * per_input + usage["output"] * per_output) / 1_000_000)
+    return mean(costs)
 
 
 def percentile(values: list[float], percent: float) -> float:
@@ -110,6 +136,11 @@ def render(questions: list[dict[str, Any]], runs: dict[str, list[dict[str, Any]]
         "Cells show passed/applicable (rate, 95% Wilson interval). With samples this small, "
         "a difference of a few points means nothing. The rules are in `metrics.py`; no model "
         "judges the answers.",
+        "",
+        *(f"- `{name}`: {VERSIONS[name]}" for name in runs if name in VERSIONS),
+        "",
+        "Costs are list prices of the paid tier on 25 December 2026. The runs themselves "
+        "used the free tier.",
     ]
 
     for split, title in (("test", "Test split"), ("dev", "Dev split")):
@@ -133,6 +164,7 @@ def render(questions: list[dict[str, Any]], runs: dict[str, list[dict[str, Any]]
             lines.append(_row(f"{label} after, p50 / p95", cells))
         lines.append(_row("Tokens in / out per answer", [_tokens(s) for s in summaries.values()]))
         lines.append(_row("Model calls per answer", [_calls(s) for s in summaries.values()]))
+        lines.append(_row("Cost of 1,000 answers", [_dollars(s) for s in summaries.values()]))
 
         lines += ["", "Failed questions:", ""]
         for name, summary in summaries.items():
@@ -174,15 +206,25 @@ def _calls(summary: dict[str, Any]) -> str:
     return f"{summary['usage']['llm_calls']:.1f}" if summary["answered"] else "–"
 
 
+def _dollars(summary: dict[str, Any]) -> str:
+    cost = summary["cost_usd"]
+    return "–" if cost is None else f"${cost * 1000:.2f}"
+
+
+def read_versions(names: Iterable[str] = VERSIONS) -> dict[str, list[dict[str, Any]]]:
+    """The saved answers of each version."""
+    return {name: read_records(RESULTS_DIR / f"{name}.jsonl") for name in names}
+
+
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("names", nargs="+", help="result files to compare, oldest first")
-    args = parser.parse_args()
+    parser.add_argument("names", nargs="*", help="result files to compare instead")
+    names = parser.parse_args().names
 
-    runs = {name: read_records(RESULTS_DIR / f"{name}.jsonl") for name in args.names}
-    text = render(read_records(QUESTIONS_PATH), runs)
-    REPORT_PATH.write_text(text, encoding="utf-8")
+    text = render(read_records(QUESTIONS_PATH), read_versions(names or VERSIONS))
+    if not names:
+        REPORT_PATH.write_text(text, encoding="utf-8")
     print(text)
 
 

@@ -8,6 +8,7 @@ and Qdrant runs in memory.
 import asyncio
 import os
 import sys
+import unicodedata
 
 import httpx
 import pytest
@@ -237,6 +238,24 @@ class TestSearchNews:
 
         assert [a["title"] for a in result["results"]] == ["Solana outage"]
 
+    def test_outside_text_is_cleaned(self, index):
+        chunk = NewsChunk(
+            "https://x.com/1", "ETF\u200b inflows", "Up.\x07", "BTCUSDT", "2026-12-24", "yahoo"
+        )
+        upsert_chunks(index, settings.qdrant_collection, [chunk], [[1.0, 0.0]])
+
+        article = run(tools.search_news("etf", limit=1))["results"][0]
+
+        assert (article["title"], article["summary"]) == ("ETF inflows", "Up.")
+
+    def test_only_articles_with_a_web_link(self, index):
+        chunk = NewsChunk("javascript:alert(1)", "Click", "Me.", "BTCUSDT", "2026-12-24", "y")
+        upsert_chunks(index, settings.qdrant_collection, [chunk], [[1.0, 0.1]])
+
+        result = run(tools.search_news("etf"))
+
+        assert "Click" not in [a["title"] for a in result["results"]]
+
     def test_a_missing_index_says_how_to_build_it(self, index):
         index.delete_collection(settings.qdrant_collection)
 
@@ -333,6 +352,19 @@ class TestPlanner:
         }
         assert "get_market_snapshot" in names
 
+    @pytest.mark.parametrize(
+        ("message", "tool"),
+        [
+            ("Giá BTC hôm nay thế nào?", "get_market_snapshot"),
+            ("Có nên mua lúc này không?", "get_market_snapshot"),
+            ("Tâm lý thị trường ra sao?", "get_sentiment_summary"),
+            # The same question typed on macOS, where accents are separate characters
+            (unicodedata.normalize("NFD", "Tâm lý thị trường ra sao?"), "get_sentiment_summary"),
+        ],
+    )
+    def test_vietnamese_questions(self, message, tool):
+        assert tool in {call["name"] for call in plan_tools(message, "BTCUSDT")}
+
     def test_combined_question_fires_all_three(self):
         """The Sprint 3 demo question must exercise every tool."""
         names = {
@@ -359,15 +391,15 @@ class TestAnswerRendering:
             "BTCUSDT",
             {
                 "search_news": {
-                    "results": [
-                        {"title": "Fidelity to Launch a Stablecoin"},
-                        {"title": "Bitcoin holds $84,000"},
+                    "articles": [
+                        {"n": 1, "title": "Fidelity to Launch a Stablecoin"},
+                        {"n": 2, "title": "Bitcoin holds $84,000"},
                     ]
                 }
             },
         )
 
-        assert "Fidelity to Launch a Stablecoin" in text
+        assert "Fidelity to Launch a Stablecoin [1]" in text
 
     def test_failed_tool_is_reported_readably(self):
         """No Python reprs in front of the user."""

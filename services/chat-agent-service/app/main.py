@@ -18,8 +18,10 @@ from langgraph.checkpoint.mongodb import MongoDBSaver
 from pymongo import MongoClient
 
 from app.agent import Agent
+from app.auth import require_secret
 from app.config import settings
 from app.health import router as health_router
+from app.limits import Limits
 from app.llm import GeminiClient
 from app.routes.chat_routes import router as chat_router
 from app.tools import TOOL_DECLARATIONS, reset_clients, warmup
@@ -37,7 +39,8 @@ def setup_logging() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Log the resolved configuration on startup, tear down clients on exit."""
+    """Check and log the configuration on startup, tear down clients on exit."""
+    require_secret()
     logger = logging.getLogger(__name__)
     logger.info(f"Starting {settings.service_name} v{settings.version}")
     logger.info(f"Agent backend: {settings.agent_backend}")
@@ -115,6 +118,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.state.limits = Limits(settings.chat_rate_per_minute, settings.chat_global_per_minute)
     app.include_router(health_router)
     app.include_router(chat_router)
 

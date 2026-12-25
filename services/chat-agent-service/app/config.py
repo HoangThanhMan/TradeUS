@@ -6,6 +6,7 @@ Reads settings from environment variables with sensible defaults.
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,14 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8006
     debug: bool = False
+
+    # Signs the access tokens; the same value as in user-service and api-gateway.
+    jwt_secret: str = ""
+
+    # Questions a minute: for one user, and answers of the model for all of them
+    # together. More than that are answered by rules.
+    chat_rate_per_minute: int = Field(5, ge=1)
+    chat_global_per_minute: int = Field(7, ge=1)
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

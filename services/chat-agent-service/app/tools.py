@@ -35,6 +35,7 @@ from qdrant_client import QdrantClient
 from app.config import settings
 from app.embeddings import Embedder, build_embedder
 from app.qdrant_store import build_client, search
+from app.sources import clean_text, is_web_link
 from app.traces import AgentTrace, ToolCallRecord
 
 logger = logging.getLogger(__name__)
@@ -87,10 +88,10 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "search_news",
         "description": (
-            "Search recent crypto news articles by meaning and return the most "
-            "relevant ones with their headlines and links. Use this whenever the "
-            "answer should reference actual news, or the user asks what is "
-            "happening or why something moved."
+            "Search crypto news articles by meaning and return the most relevant "
+            "ones, each with a number to cite it by. Use this whenever the answer "
+            "should reference actual news, or the user asks what is happening or why "
+            "something moved."
         ),
         "parameters": {
             "type": "object",
@@ -226,22 +227,19 @@ async def search_news(
         logger.warning("search_news failed: %s", type(exc).__name__)
         return {"error": f"news search unavailable: {type(exc).__name__}", "results": []}
 
-    return {
-        "query": query,
-        "symbol": normalised,
-        "count": len(hits),
-        "results": [
-            {
-                "title": hit["title"],
-                "link": hit["link"],
-                "symbol": hit["symbol"],
-                "published_at": hit["published_at"],
-                "summary": (hit.get("content") or "")[:300],
-                "relevance": round(hit["score"], 3),
-            }
-            for hit in hits
-        ],
-    }
+    articles = [
+        {
+            "title": clean_text(hit["title"], 200),
+            "link": hit["link"],
+            "symbol": hit["symbol"],
+            "published_at": hit["published_at"],
+            "summary": clean_text(hit.get("content") or "", 300),
+            "relevance": round(hit["score"], 3),
+        }
+        for hit in hits
+        if is_web_link(hit["link"])
+    ]
+    return {"query": query, "symbol": normalised, "count": len(articles), "results": articles}
 
 
 # ---------------------------------------------------------------------------

@@ -134,6 +134,7 @@ services:
     environment:
       ENVIRONMENT: production
       PORT: 8006
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_sentiment?authSource=admin
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: news_chunks
@@ -301,9 +302,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      # Server-side only: the browser never sees these.
+      # Server-side only: the browser never sees this.
       CHAT_AGENT_SERVICE_URL: http://chat-agent-service:8006
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     depends_on:
       api-gateway:
         condition: service_started

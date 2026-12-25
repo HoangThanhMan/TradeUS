@@ -12,7 +12,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 from google import genai
@@ -22,6 +22,15 @@ from google.genai import errors, types
 RETRY = types.HttpRetryOptions(
     attempts=3, initial_delay=1.0, http_status_codes=[500, 502, 503, 504]
 )
+
+
+# Whether the model may, must or must not call a tool.
+ToolUse = Literal["auto", "required", "off"]
+_MODES = {
+    "auto": types.FunctionCallingConfigMode.AUTO,
+    "required": types.FunctionCallingConfigMode.ANY,
+    "off": types.FunctionCallingConfigMode.NONE,
+}
 
 
 class LLMUnavailable(RuntimeError):
@@ -65,7 +74,7 @@ class LLMClient(Protocol):
     """What the agent needs from a model."""
 
     def stream(
-        self, contents: list[types.Content], *, system: str, allow_tools: bool
+        self, contents: list[types.Content], *, system: str, tool_use: ToolUse
     ) -> AsyncIterator[TextDelta | Final]:
         """Answer ``contents``; raises LLMUnavailable."""
         ...
@@ -104,19 +113,14 @@ class GeminiClient:
         )
 
     async def stream(
-        self, contents: list[types.Content], *, system: str, allow_tools: bool
+        self, contents: list[types.Content], *, system: str, tool_use: ToolUse
     ) -> AsyncIterator[TextDelta | Final]:
         """Answer ``contents``; raises LLMUnavailable."""
-        mode = (
-            types.FunctionCallingConfigMode.AUTO
-            if allow_tools
-            else types.FunctionCallingConfigMode.NONE
-        )
         config = types.GenerateContentConfig(
             system_instruction=system,
             tools=[self._tools],
             tool_config=types.ToolConfig(
-                function_calling_config=types.FunctionCallingConfig(mode=mode)
+                function_calling_config=types.FunctionCallingConfig(mode=_MODES[tool_use])
             ),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )

@@ -13,8 +13,15 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent import Agent
 from app.llm import LLMUnavailable
-from eval.report import percentile, render, summarise
-from eval.run import PacedLLM, Pacer, ask_agent, run_questions
+from eval.report import REPORT_PATH, percentile, read_versions, render, summarise
+from eval.run import (
+    QUESTIONS_PATH,
+    PacedLLM,
+    Pacer,
+    ask_agent,
+    read_records,
+    run_questions,
+)
 from tests.fakes import FakeLLM, call, tiny_world
 
 
@@ -261,8 +268,26 @@ class TestReport:
         assert percentile([1, 2, 3, 4], 50) == 2.5
         assert percentile([5], 95) == 5
 
+    def test_cost_at_the_list_price_of_the_model(self):
+        """$0.30 for a million tokens in and $2.50 for a million out."""
+        rows = [record("a", model="gemini-3.5-flash-lite")]
+        rows[0]["usage"].update(prompt=2000, output=200)
+        summary = summarise(self.QUESTIONS, rows, "dev")
+        assert summary["cost_usd"] == pytest.approx(0.0006 + 0.0005)
+        assert "| Cost of 1,000 answers | $1.10 |" in render(self.QUESTIONS, {"new": rows})
+
+    def test_the_cost_of_another_model_is_unknown(self):
+        rows = [record("a", model="some-model")]
+        assert summarise(self.QUESTIONS, rows, "dev")["cost_usd"] is None
+        assert "| Cost of 1,000 answers | – |" in render(self.QUESTIONS, {"new": rows})
+
     def test_markdown(self):
         text = render(self.QUESTIONS, {"v0_loop": self.RECORDS})
         assert "1/2 (50%, 9–91)" in text
         assert "0 of 3 labels were checked by a person" in text
-        assert "v0_loop" in text
+        assert "- `v0_loop`: The first agent" in text
+
+    def test_the_committed_report_matches_the_committed_answers(self):
+        """No number in it was typed by hand or left over from an earlier rule."""
+        text = render(read_records(QUESTIONS_PATH), read_versions())
+        assert text == REPORT_PATH.read_text(encoding="utf-8")

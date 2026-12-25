@@ -11,16 +11,22 @@ from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent import Agent
+from app.config import settings
+from app.limits import Limits
 from app.main import app
-from tests.fakes import FakeLLM
+from tests.fakes import JWT_SECRET, FakeLLM, bearer
 
 CONVERSATION = str(uuid.uuid4())
 
 
 @pytest.fixture
-def client():
-    """The app without its startup, which would connect to real services."""
-    yield TestClient(app)
+def client(monkeypatch):
+    """A signed-in user; without the app's startup, which connects to real services."""
+    monkeypatch.setattr(settings, "jwt_secret", JWT_SECRET)
+    usual_limits = app.state.limits
+    app.state.limits = Limits(per_user=100, overall=100)
+    yield TestClient(app, headers=bearer())
+    app.state.limits = usual_limits
     del app.state.agent
 
 

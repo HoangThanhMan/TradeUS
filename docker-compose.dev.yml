@@ -9,7 +9,7 @@ x-common-env: &common-env
   RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   MONGODB_URI: mongodb://admin:password@mongodb:27017/tradex?authSource=admin
-  JWT_SECRET: tradex-dev-secret-key-2026
+  JWT_SECRET: &jwt-secret tradex-dev-secret-key-2026
   JWT_ACCESS_EXPIRY: 15m
   JWT_REFRESH_EXPIRY: 7d
 
@@ -216,6 +216,7 @@ services:
     environment:
       ENVIRONMENT: development
       PORT: 8006
+      JWT_SECRET: *jwt-secret
       MONGODB_URL: mongodb://admin:password@mongodb:27017/tradex_sentiment?authSource=admin
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: news_chunks
@@ -467,7 +468,6 @@ services:
       PORT: 3000
       # Chỉ dùng phía server (route /api/chatbot), trình duyệt không thấy.
       CHAT_AGENT_SERVICE_URL: http://chat-agent-service:8006
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     depends_on:
       api-gateway:
         condition: service_started

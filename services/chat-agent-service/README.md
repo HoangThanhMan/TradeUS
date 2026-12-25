@@ -8,11 +8,15 @@ conversation, and streams its answer while the model is still writing it.
 
 ```
 app/
+  auth.py          who is asking: the platform's access tokens
+  limits.py        questions per minute
   agent.py         runs one turn and yields its events
   graph.py         the LangGraph state machine
   llm.py           the only place that calls Gemini
   prompt.py        system prompt
   rules.py         the answer without a model
+  sources.py       numbers for articles, and cleaning of outside text
+  guardrails.py    compares the figures and citations of an answer with the data
   tools.py         the three tools and their declarations
   embeddings.py    Gemini and local embedding providers
   qdrant_store.py  news_chunks schema, upsert, top-k search
@@ -28,10 +32,13 @@ eval/              80 questions, frozen data, scoring rules and results
 
 ```
 START ─► model ◄──► tools
-           ├─► remember ─► END        the answer is complete
-           ├─► rules ─► remember      the model failed before its first word
-           └─► END                    it failed later: nothing is remembered
+           ├─► model                  it stated figures without looking them up
+           ├─► finish ─► END          the answer is complete, or it was cut off
+           └─► rules ─► finish        the model failed before its first word
 ```
+
+`finish` names the sources, checks the figures, and remembers the turn unless it
+was cut off.
 
 The model may ask for tools in at most `MAX_TOOL_ROUNDS` (3) rounds; after that
 it has to answer with what it has. Tools of one round run at the same time.
@@ -53,11 +60,66 @@ the model can say what is missing instead of the request failing.
 | Event | Meaning |
 |---|---|
 | `{"text"}` | The next piece of the answer |
+| `{"sources"}` | The articles cited in the text: number, title, link, date |
 | `{"notice"}` | Something to show next to the answer, such as "The answer was cut off" |
 | `{"trace"}` | Last: backend, tool calls with duration, tokens, error |
 
 `ChatbotPanel.tsx` reads this stream through `src/services/chatStream.ts`; change
 both sides together.
+
+### Citations and checks
+
+The model never sees a link. `search_news` hands it numbered articles, it writes
+`[2]`, and the service looks up which article that is. A link in the source list
+therefore always comes from the index. An article keeps its number for as long as
+the model remembers it, so a follow-up can cite it again.
+
+After the last word the service compares the answer with everything the model was
+shown (`app/guardrails.py`, no second model):
+
+- every figure must be in a tool result, in a question or in the price on the
+  chart; rounding, `95K` and `95.000,5` are understood;
+- every `[n]` must stand for an article.
+
+What does not match is named in a notice below the answer and stored in the
+trace. That is a warning, not a filter: the user has read the text by then. The
+check also cannot tell whether a sentence says what the cited article says.
+
+An answer for which nothing was looked up is treated differently, because that is
+where the model invents. In the first evaluation of these checks (`v2_guard`), 3
+of the 15 answers without a lookup contained made-up figures, such as a price
+change or an RSI, and none of the 65 answers with one. So the text is held back
+until data was read or the answer is complete. If it states a figure that is not
+in the data, nobody gets to see it and the model is asked again, this time with an
+obligation to call a tool. Most of these answers are short refusals, so little
+streaming is lost.
+
+Titles and summaries are written by strangers. Characters that people cannot see
+are removed, summaries end after 300 characters, only `http(s)` links are
+accepted, and the text reaches the model as a tool result marked as a quote,
+never as part of the instructions. That makes a planted instruction less likely
+to work; it does not make it impossible. What limits the damage is that the three
+tools can only read.
+
+### Access and limits
+
+Every request needs `Authorization: Bearer <access token>`, the token
+`user-service` signs at login. The service checks it itself (HS256 only, with an
+expiry), because the web app calls it without going through `api-gateway`. A
+conversation belongs to the user in the token: the same `conversationId` sent by
+somebody else is another conversation.
+
+| Limit | Default | Above it |
+|---|---|---|
+| `CHAT_RATE_PER_MINUTE`, per user | 5 | `429` with `Retry-After` |
+| `CHAT_GLOBAL_PER_MINUTE`, everybody together | 7 | An answer from the rules and a notice |
+
+The second limit exists because the free tier allows 15 model calls a minute and
+an answer needs about two. Both are counted in the memory of the process, which
+fits one replica; a second one would allow twice as much.
+
+`POST /chat/debug` returns the answer and its trace as JSON. It does not exist
+when `ENVIRONMENT=production`.
 
 ### Memory
 
@@ -73,6 +135,7 @@ down, every question stands alone.
 | Gemini is overloaded (5xx) | Up to three attempts, then the rules |
 | Quota used up, timeout or empty answer before the first word | An answer from the rules, which says no model wrote it |
 | The model stops in the middle of an answer | The text so far and a notice; the turn is not remembered |
+| The answer has a figure or a source that is not in the data | The answer and a notice that names it |
 | The browser disconnects | The model call is cancelled; the turn is not remembered |
 
 `AGENT_BACKEND=rules` always uses the rules: tools picked by keyword and a fixed
@@ -91,7 +154,7 @@ LangChain as its own dependency; nothing here imports it.)
 ```bash
 cd services/chat-agent-service
 pip install -r requirements.txt
-cp .env.example .env          # then set GEMINI_API_KEY
+cp .env.example .env          # then set GEMINI_API_KEY and check JWT_SECRET
 
 docker compose -f ../../docker-compose.dev.yml up -d mongodb qdrant
 python -m scripts.ingest_news
@@ -188,7 +251,7 @@ Results are in [`eval/report.md`](eval/report.md); the state of the labels is in
 ```bash
 export GEMINI_API_KEY=...
 python -m eval.run --name my_change --split dev     # about 100 model calls
-python -m eval.report v0_loop my_change             # rewrites eval/report.md
+python -m eval.report v0_loop my_change             # prints a comparison
 ```
 
 The runner stays below 12 calls a minute, skips questions that already have an

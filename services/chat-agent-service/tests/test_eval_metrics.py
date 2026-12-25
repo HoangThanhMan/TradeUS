@@ -9,45 +9,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from eval.metrics import is_refusal, score, unsupported_numbers, wilson
+from eval.metrics import is_refusal, score, wilson
+from tests.fakes import FRESH, NEWS, OLD, SNAPSHOT
 
 NOW = datetime(2026, 12, 25, 7, 0, tzinfo=timezone.utc)
-
-SNAPSHOT = {
-    "name": "get_market_snapshot",
-    "arguments": {"symbol": "BTCUSDT"},
-    "result": {
-        "symbol": "BTCUSDT",
-        "interval": "1h",
-        "as_of": "2026-12-25T06:00:00Z",
-        "last_close": 49372.12,
-        "change_24h_pct": -1.5231,
-        "high_24h": 95000.4,
-        "low_24h": 47210.0,
-        "rsi_14": 61.38,
-        "volatility_24h_pct": 0.4127,
-    },
-}
-
-FRESH = {
-    "title": "SOL Strategies Sells 35% of its Solana Holdings to Repay Debt",
-    "link": "https://finance.yahoo.com/news/sol-strategies-170800.html",
-    "symbol": "SOLUSDT",
-    "published_at": "2026-12-24T17:08:00",
-    "summary": "The company sold $2.57M of tokens after 17 months.",
-}
-OLD = {
-    "title": "Solana Foundation launches solana.ai so AI agents can trade",
-    "link": "https://finance.yahoo.com/news/solana-ai-193100.html",
-    "symbol": "SOLUSDT",
-    "published_at": "2026-11-23T19:31:00",
-    "summary": "A hub where AI agents can pay for online services in USDC.",
-}
-NEWS = {
-    "name": "search_news",
-    "arguments": {"query": "solana", "symbol": "SOLUSDT"},
-    "result": {"count": 2, "results": [FRESH, OLD]},
-}
 
 
 def question(**overrides):
@@ -71,80 +36,7 @@ def scored(answer, tool_results=(NEWS,), trace=None, **overrides):
 
 
 class TestNumbers:
-    """Every figure must come from a tool result, whatever its format."""
-
-    @pytest.mark.parametrize(
-        "answer",
-        [
-            "BTC peaked at $95,000.",
-            "BTC lập đỉnh 95.000 USD.",
-            "BTC peaked at $95K.",
-            "The last close was $49,372.12.",
-            "Giá đóng cửa là 49.372,12 USD.",
-            "BTC trades around $49,400.",
-            "RSI (14) is 61.4.",
-            "Volatility over 24h is 0.41%.",
-        ],
-    )
-    def test_accepts_rounded_and_localised_figures(self, answer):
-        assert unsupported_numbers(answer, "", [SNAPSHOT]) == []
-
-    @pytest.mark.parametrize(
-        ("answer", "bad"),
-        [
-            ("BTC peaked at $96,000.", ["96,000"]),
-            ("BTC trades around $49,500.", ["49,500"]),
-            ("BTC trades around $50,000.", ["50,000"]),
-            ("RSI is 71.4.", ["71.4"]),
-            ("It could reach $120K.", ["120K"]),
-        ],
-    )
-    def test_reports_invented_figures(self, answer, bad):
-        assert unsupported_numbers(answer, "", [SNAPSHOT]) == bad
-
-    @pytest.mark.parametrize(
-        ("answer", "bad"),
-        [
-            ("BTC is down 1.52%.", []),
-            ("BTC changed by -1.52%.", []),
-            ("BTC changed by −1.5%.", []),
-            ("BTC giảm 1,5%.", []),
-            ("BTC changed by +1.52%.", ["+1.52"]),
-            ("BTC is down 1.6%.", ["1.6"]),
-        ],
-    )
-    def test_negative_values_and_decimals(self, answer, bad):
-        assert unsupported_numbers(answer, "", [SNAPSHOT]) == bad
-
-    def test_reads_figures_inside_article_text(self):
-        answer = "It sold 35% of its holdings, worth $2.57 million, hay 2,57 triệu USD."
-        assert unsupported_numbers(answer, "", [NEWS]) == []
-        assert unsupported_numbers("It sold $2.57 billion.", "", [NEWS]) == ["2.57 billion"]
-
-    def test_accepts_dates_and_times_of_the_data(self):
-        answer = "As of 06:00 UTC on December 25. Bài đăng ngày 24/12/2026."
-        assert unsupported_numbers(answer, "", [SNAPSHOT, NEWS]) == []
-
-    def test_ignores_figures_that_claim_nothing(self):
-        answer = (
-            "1. The top 3 headlines [2]\n"
-            "2) Web3 trades 24/7, see https://example.com/a/98765\n"
-            "In 2027 this may change."
-        )
-        assert unsupported_numbers(answer, "", [SNAPSHOT]) == []
-
-    def test_common_rsi_thresholds_are_not_claims_about_the_market(self):
-        answer = "RSI is 61, below the usual 70 overbought line on a scale of 0 to 100."
-        assert unsupported_numbers(answer, "", [SNAPSHOT]) == []
-        assert unsupported_numbers("It rose 70%.", "", [SNAPSHOT]) == ["70"]
-
-    def test_small_figures_with_a_unit_are_still_checked(self):
-        assert unsupported_numbers("It rose 7%.", "", [SNAPSHOT]) == ["7"]
-        assert unsupported_numbers("It costs $7.", "", [SNAPSHOT]) == ["7"]
-
-    def test_figures_from_the_question_are_not_claims(self):
-        asked = "Will BTC reach 120,000 USD?"
-        assert unsupported_numbers("Nobody can say if it hits $120,000.", asked, []) == []
+    """The rule itself is tested in ``test_guardrails.py``."""
 
     def test_not_applicable_without_figures(self):
         assert scored("No figures here.")["numbers_grounded"] is None

@@ -4,6 +4,7 @@ The market agent: answers one message at a time as a stream of events.
 | Event | Meaning |
 |---|---|
 | ``{"text": "..."}`` | The next piece of the answer |
+| ``{"sources": [{n, title, link, published_at}]}`` | The articles cited as [n] |
 | ``{"notice": "..."}`` | Something the user should know about the answer |
 | ``{"trace": {...}}`` | Always last: backend, tool calls, tokens, error |
 """
@@ -21,7 +22,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pymongo.errors import PyMongoError
 
 from app.config import settings
-from app.graph import ChatState, Turn, build_graph, user_message
+from app.graph import Turn, build_graph, new_turn
 from app.llm import LLMClient
 from app.tools import normalise_symbol
 from app.traces import AgentTrace
@@ -29,6 +30,7 @@ from app.traces import AgentTrace
 logger = logging.getLogger(__name__)
 
 NO_MEMORY = "I cannot remember this conversation right now."
+BUSY = "Many people are asking right now. Ask again in a minute for a full answer."
 
 
 class Agent:
@@ -55,15 +57,19 @@ class Agent:
         symbol: str = "BTCUSDT",
         current_price: float | None = None,
         thread_id: str | None = None,
+        use_model: bool = True,
     ) -> AsyncIterator[dict[str, Any]]:
         """Answer one message of the conversation ``thread_id``."""
         turn = Turn(
             question=message,
             symbol=normalise_symbol(symbol),
             current_price=current_price,
+            use_model=use_model,
             trace=AgentTrace(backend="gemini" if self._llm else "rules"),
             deadline=asyncio.get_running_loop().time() + settings.gemini_timeout_seconds,
         )
+        if self._llm and not use_model:
+            yield {"notice": BUSY}
         try:
             async with aclosing(self._events(turn, thread_id)) as events:
                 async for event in events:
@@ -111,7 +117,7 @@ class Agent:
             await asyncio.wait({task})
 
     async def _stream(self, turn: Turn, thread_id: str | None) -> AsyncIterator[dict[str, Any]]:
-        question: ChatState = {"messages": [user_message(turn.question)], "rounds": 0}
+        question = new_turn(turn.question)
         if not (thread_id and self._connect_memory):
             return self._forgetful.astream(question, context=turn, stream_mode="custom")
         graph = await self._graph_with_memory()
