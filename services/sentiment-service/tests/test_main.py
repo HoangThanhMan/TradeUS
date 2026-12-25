@@ -33,6 +33,21 @@ def dependencies(monkeypatch: pytest.MonkeyPatch):
     return db, rabbitmq
 
 
+class TestCollection:
+    """Collecting by hand."""
+
+    def test_reddit_without_credentials_says_what_is_missing(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It used to answer that 'NoneType' has no attribute 'collect_and_store'."""
+        monkeypatch.setattr(settings, "reddit_client_id", "")
+
+        response = client.post("/collect/reddit")
+
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Reddit credentials are not configured"
+
+
 class TestRootEndpoints:
     """Tests for root endpoints."""
 

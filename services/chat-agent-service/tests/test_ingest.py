@@ -102,6 +102,12 @@ class TestSymbolNormalisation:
         assert normalise_symbol(None, "Ethereum upgrade ships") == "ETHUSDT"
         assert normalise_symbol(None, "Ripple and XRP settlement") == "XRPUSDT"
 
+    def test_only_whole_words_name_a_coin(self):
+        """'whether' is not ETH and 'solution' is not SOL."""
+        assert normalise_symbol(None, "Whether XRP is a buy") == "XRPUSDT"
+        assert normalise_symbol(None, "A solution for BNB Chain") == "BNBUSDT"
+        assert normalise_symbol(None, "SOLUSDT breaks out") == "SOLUSDT"
+
     def test_defaults_to_btc(self):
         """An unrecognisable article still gets a usable symbol."""
         assert normalise_symbol(None, "generic market commentary") == "BTCUSDT"

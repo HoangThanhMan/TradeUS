@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any
@@ -38,7 +39,7 @@ from app.sources import is_web_link
 logger = logging.getLogger(__name__)
 
 # Yahoo-style symbols (BTC-USD) are normalised to the platform's trading pairs
-# (BTCUSDT) so the agent can filter with the same symbol it uses everywhere else.
+# (BTCUSDT). ``scripts/search_news.py`` can filter by them; the agent does not.
 SYMBOL_KEYWORDS = {
     "BTCUSDT": ["bitcoin", "btc"],
     "ETHUSDT": ["ethereum", "ether", "eth"],
@@ -66,7 +67,9 @@ def normalise_symbol(raw: str | None, text: str) -> str:
 
     lowered = text.lower()
     for symbol, keywords in SYMBOL_KEYWORDS.items():
-        if any(keyword in lowered for keyword in keywords):
+        # Whole words only: "whether" is not ETH and "solution" is not SOL
+        names = "|".join(keywords)
+        if re.search(rf"(?<![a-z])(?:{names})(?:s|usdt?)?(?![a-z])", lowered):
             return symbol
     return "BTCUSDT"
 

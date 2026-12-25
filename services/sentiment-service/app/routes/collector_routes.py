@@ -19,20 +19,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/collect", tags=["Data Collection"])
 
 
-def get_reddit_collector():
-    """Get appropriate Reddit collector based on configuration."""
-    if settings.reddit_client_id and settings.reddit_client_secret:
-        return RedditCollector()
-    logger.info("Reddit credentials not configured")
-
-
-def get_yahoo_collector():
-    """Get appropriate Yahoo collector."""
-    try:
-        import yfinance
-        return YahooCollector()
-    except ImportError:
-        logger.info("yfinance not installed, using mock collector")
+def get_reddit_collector() -> RedditCollector:
+    """The Reddit collector, which only works with credentials."""
+    if not (settings.reddit_client_id and settings.reddit_client_secret):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Reddit credentials are not configured",
+        )
+    return RedditCollector()
 
 
 @router.post(
@@ -44,15 +38,15 @@ def get_yahoo_collector():
     responses={
         200: {"description": "Collection completed"},
         500: {"description": "Collection failed"},
+        503: {"description": "Reddit credentials are not configured"},
     }
 )
 async def collect_reddit_posts(
     request: RedditCollectionRequest = RedditCollectionRequest()
 ) -> CollectionResult:
     """Collect posts from cryptocurrency subreddits on Reddit."""
+    collector = get_reddit_collector()
     try:
-        collector = get_reddit_collector()
-        
         # Collect and store posts
         result = await collector.collect_and_store(
             subreddits=request.subreddits,
@@ -99,10 +93,8 @@ async def collect_yahoo_news(
 ) -> CollectionResult:
     """Collect cryptocurrency news from Yahoo Finance."""
     try:
-        collector = get_yahoo_collector()
-        
         # Collect and store news
-        result = await collector.collect_and_store(
+        result = await YahooCollector().collect_and_store(
             symbols=request.symbols,
             limit=request.limit,
         )

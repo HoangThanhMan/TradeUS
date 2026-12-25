@@ -7,6 +7,7 @@ the flow between input processing, analysis, and storage.
 import asyncio
 import logging
 import random
+import re
 from datetime import datetime
 from typing import Any, Optional
 
@@ -279,7 +280,7 @@ class SentimentService:
         )
 
     def _detect_symbol(self, content: str) -> str:
-        """Detect cryptocurrency symbol from content."""
+        """Detect the coin that lower-case content names, whole words only."""
         symbol_keywords = {
             "BTCUSDT": ["bitcoin", "btc", "₿"],
             "ETHUSDT": ["ethereum", "eth", "ether"],
@@ -294,7 +295,9 @@ class SentimentService:
         }
         
         for symbol, keywords in symbol_keywords.items():
-            if any(kw in content for kw in keywords):
+            # "whether" is not ETH and "solution" is not SOL
+            names = "|".join(keywords)
+            if re.search(rf"(?<![a-z])(?:{names})(?:s|usdt?)?(?![a-z])", content):
                 return symbol
         
         return "BTCUSDT"  # Default to BTC
