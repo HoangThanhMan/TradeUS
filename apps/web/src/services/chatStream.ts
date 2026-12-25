@@ -1,0 +1,48 @@
+// Client of the chat assistant. The events are described in
+// services/chat-agent-service/app/agent.py; change both sides together.
+
+export interface ChatRequest {
+  message: string;
+  symbol: string;
+  currentPrice?: number | null;
+  conversationId?: string;
+}
+
+export interface ChatEvent {
+  text?: string;
+  notice?: string;
+}
+
+export async function* streamChat(
+  request: ChatRequest,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  const response = await fetch('/api/chatbot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new Error(`The assistant answered with status ${response.status}`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return;
+
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? ''; // may be cut in the middle of an event
+
+    for (const frame of frames) {
+      const data = frame.replace(/^data: /, '');
+      if (data === '[DONE]') return;
+      yield JSON.parse(data) as ChatEvent;
+    }
+  }
+}

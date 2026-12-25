@@ -8,14 +8,15 @@ import { Plus_Jakarta_Sans } from 'next/font/google';
 import {
   IconRobot,
   IconSend,
-  IconTrash,
+  IconMessagePlus,
   IconUser,
   IconSparkles,
-  IconChartLine,
   IconLoader,
   IconCoin,
   IconBulb,
 } from '@tabler/icons-react';
+
+import { streamChat } from '@/src/services/chatStream';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -27,7 +28,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
-  isThinking?: boolean;
+  notice?: string; // shown below the answer
 }
 
 interface ChatbotPanelProps {
@@ -36,175 +37,94 @@ interface ChatbotPanelProps {
   onClose: () => void;
 }
 
+// Only questions the assistant has data for.
 const SUGGESTED_PROMPTS = [
-  'Analyze the current market trend for {symbol}',
-  'What are the key support and resistance levels?',
-  'Should I buy or sell {symbol} now?',
-  'Explain the recent price movement',
-  'What technical indicators should I watch?',
+  'How has {symbol} moved in the last 24 hours?',
+  'What is the latest news about {symbol}?',
+  'What is the news sentiment for {symbol}?',
 ];
 
-// Helper: delay in ms
-const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
+let lastId = 0;
+const createMessage = (role: Message['role'], content: string): Message => ({
+  id: String(++lastId),
+  role,
+  content,
+  timestamp: new Date(),
+});
+
+// randomUUID only exists on https and localhost. Without an id the assistant
+// answers every question on its own.
+const createConversationId = () => crypto.randomUUID?.();
 
 export function ChatbotPanel({
   symbol,
   currentPrice,
   onClose,
 }: ChatbotPanelProps) {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: '1',
-      role: 'assistant',
-      content: `👋 Hello! I'm your AI Trading Assistant. I can help you analyze ${symbol} and provide market insights. How can I assist you today?`,
-      timestamp: new Date(),
-    },
+  const [messages, setMessages] = useState<Message[]>(() => [
+    createMessage(
+      'assistant',
+      `👋 Hello! Ask me about the price, the news or the news sentiment of ${symbol}.`,
+    ),
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const conversationId = useRef<string | undefined>(undefined);
+  const request = useRef<AbortController | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
+  // Not scrollIntoView: it also scrolls the page behind the panel.
   useEffect(() => {
-    scrollToBottom();
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
     inputRef.current?.focus();
+    return () => request.current?.abort();
   }, []);
 
-  const generateResponse = async (userMessage: string): Promise<void> => {
-    const streamingMessageId = `${Date.now()}-streaming`;
-    let firstChunkReceived = false;
-
-    try {
-      const response = await fetch('/api/chatbot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          symbol: symbol,
-          currentPrice: currentPrice,
-        }),
-      });
-
-      if (!response.ok || !response.body) {
-        throw new Error('Failed to get response from AI');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-
-          const data = line.slice(6);
-          if (data === '[DONE]') break;
-
-          try {
-            const parsed = JSON.parse(data);
-            if (parsed.text) {
-              // First chunk: xóa thinking, thêm streaming message
-              if (!firstChunkReceived) {
-                firstChunkReceived = true;
-                setMessages((prev) => [
-                  ...prev.filter((m) => !m.isThinking),
-                  {
-                    id: streamingMessageId,
-                    role: 'assistant' as const,
-                    content: parsed.text,
-                    timestamp: new Date(),
-                  },
-                ]);
-              } else {
-                // Các chunk sau: append từng chữ có delay
-                const chars = parsed.text.split('');
-                for (const char of chars) {
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === streamingMessageId
-                        ? { ...m, content: m.content + char }
-                        : m,
-                    ),
-                  );
-                  // Delay giữa các chữ: 15-40ms tùy độ dài chunk
-                  await delay(chars.length > 5 ? 15 : 40);
-                }
-              }
-            }
-          } catch {
-            // Skip malformed chunks
-          }
-        }
-      }
-
-      // Nếu không nhận được chunk nào
-      if (!firstChunkReceived) {
-        throw new Error('No response received');
-      }
-    } catch (error) {
-      console.error('Chatbot error:', error);
-      // Xóa thinking nếu chưa xóa, thêm error message
-      setMessages((prev) => {
-        const filtered = prev.filter(
-          (m) => !m.isThinking && m.id !== streamingMessageId,
-        );
-        return [
-          ...filtered,
-          {
-            id: `${Date.now()}-error`,
-            role: 'assistant' as const,
-            content:
-              "I apologize, but I'm having trouble connecting to the AI service right now. Please try again in a moment.",
-            timestamp: new Date(),
-          },
-        ];
-      });
-    }
-  };
-
   const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+    const question = input.trim();
+    if (!question || isLoading) return;
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      role: 'user',
-      content: input.trim(),
-      timestamp: new Date(),
-    };
+    const answer = createMessage('assistant', '');
+    const update = (change: (message: Message) => Partial<Message>) =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === answer.id ? { ...m, ...change(m) } : m)),
+      );
 
-    setMessages((prev) => [...prev, userMessage]);
+    setMessages((prev) => [...prev, createMessage('user', question), answer]);
     setInput('');
     setIsLoading(true);
 
-    // Thinking indicator — giữ cho đến khi chunk đầu về
-    const thinkingMessage: Message = {
-      id: `${Date.now()}-thinking`,
-      role: 'assistant',
-      content: '',
-      timestamp: new Date(),
-      isThinking: true,
-    };
-    setMessages((prev) => [...prev, thinkingMessage]);
+    const controller = new AbortController();
+    request.current = controller;
+    conversationId.current ??= createConversationId();
 
     try {
-      await generateResponse(userMessage.content);
+      const events = streamChat(
+        {
+          message: question,
+          symbol,
+          currentPrice,
+          conversationId: conversationId.current,
+        },
+        controller.signal,
+      );
+      for await (const { text, notice } of events) {
+        if (text) update((m) => ({ content: m.content + text }));
+        if (notice) update(() => ({ notice }));
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error('Chatbot error:', error);
+      update(() => ({
+        notice: 'The assistant is not available. Please try again in a moment.',
+      }));
     } finally {
-      setIsLoading(false);
+      if (request.current === controller) setIsLoading(false);
     }
   };
 
@@ -221,14 +141,13 @@ export function ChatbotPanel({
     inputRef.current?.focus();
   };
 
-  const clearChat = () => {
+  const startNewChat = () => {
+    request.current?.abort();
+    request.current = null;
+    conversationId.current = undefined;
+    setIsLoading(false);
     setMessages([
-      {
-        id: '1',
-        role: 'assistant',
-        content: `Chat cleared! How can I help you analyze ${symbol}?`,
-        timestamp: new Date(),
-      },
+      createMessage('assistant', `New chat. What would you like to know about ${symbol}?`),
     ]);
   };
 
@@ -255,11 +174,12 @@ export function ChatbotPanel({
 
         <div className="flex items-center gap-2">
           <button
-            onClick={clearChat}
-            className="text-gray-400 hover:text-red-500 transition-colors"
-            title="Clear chat"
+            onClick={startNewChat}
+            className="text-gray-400 hover:text-gray-600 transition-colors"
+            title="New chat"
+            aria-label="New chat"
           >
-            <IconTrash size={16} stroke={1.8} />
+            <IconMessagePlus size={16} stroke={1.8} />
           </button>
           <button
             onClick={onClose}
@@ -298,7 +218,7 @@ export function ChatbotPanel({
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.map((message) => (
           <div
             key={message.id}
@@ -316,12 +236,10 @@ export function ChatbotPanel({
               className={`max-w-[75%] rounded-lg px-3 py-2 ${
                 message.role === 'user'
                   ? 'bg-purple-500 text-white'
-                  : message.isThinking
-                    ? 'bg-gray-100 text-gray-600'
-                    : 'bg-gray-100 text-gray-900'
+                  : 'bg-gray-100 text-gray-900'
               }`}
             >
-              {message.isThinking ? (
+              {!message.content && !message.notice ? (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-gray-500">
                     Thinking
@@ -349,6 +267,12 @@ export function ChatbotPanel({
                     </ReactMarkdown>
                   </div>
 
+                  {message.notice && (
+                    <p className="text-[11px] mt-1 italic text-gray-600">
+                      {message.notice}
+                    </p>
+                  )}
+
                   <span
                     className={`text-[10px] mt-1 block ${
                       message.role === 'user'
@@ -369,7 +293,6 @@ export function ChatbotPanel({
             )}
           </div>
         ))}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Suggested Prompts */}
@@ -380,7 +303,7 @@ export function ChatbotPanel({
             Suggested questions:
           </p>
           <div className="space-y-1">
-            {SUGGESTED_PROMPTS.slice(0, 3).map((prompt, idx) => (
+            {SUGGESTED_PROMPTS.map((prompt, idx) => (
               <button
                 key={idx}
                 onClick={() => handleSuggestedPrompt(prompt)}
