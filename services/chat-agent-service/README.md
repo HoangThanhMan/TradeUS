@@ -15,6 +15,8 @@ app/
   llm.py           the only place that calls Gemini
   prompt.py        system prompt
   rules.py         the answer without a model
+  sources.py       numbers for articles, and cleaning of outside text
+  guardrails.py    compares the figures and citations of an answer with the data
   tools.py         the three tools and their declarations
   embeddings.py    Gemini and local embedding providers
   qdrant_store.py  news_chunks schema, upsert, top-k search
@@ -30,10 +32,12 @@ eval/              80 questions, frozen data, scoring rules and results
 
 ```
 START ─► model ◄──► tools
-           ├─► remember ─► END        the answer is complete
-           ├─► rules ─► remember      the model failed before its first word
-           └─► END                    it failed later: nothing is remembered
+           ├─► finish ─► END          the answer is complete, or it was cut off
+           └─► rules ─► finish        the model failed before its first word
 ```
+
+`finish` names the sources, checks the figures, and remembers the turn unless it
+was cut off.
 
 The model may ask for tools in at most `MAX_TOOL_ROUNDS` (3) rounds; after that
 it has to answer with what it has. Tools of one round run at the same time.
@@ -55,11 +59,38 @@ the model can say what is missing instead of the request failing.
 | Event | Meaning |
 |---|---|
 | `{"text"}` | The next piece of the answer |
+| `{"sources"}` | The articles cited in the text: number, title, link, date |
 | `{"notice"}` | Something to show next to the answer, such as "The answer was cut off" |
 | `{"trace"}` | Last: backend, tool calls with duration, tokens, error |
 
 `ChatbotPanel.tsx` reads this stream through `src/services/chatStream.ts`; change
 both sides together.
+
+### Citations and checks
+
+The model never sees a link. `search_news` hands it numbered articles, it writes
+`[2]`, and the service looks up which article that is. A link in the source list
+therefore always comes from the index. An article keeps its number for as long as
+the model remembers it, so a follow-up can cite it again.
+
+After the last word the service compares the answer with everything the model was
+shown (`app/guardrails.py`, no second model):
+
+- every figure must be in a tool result, in a question or in the price on the
+  chart; rounding, `95K` and `95.000,5` are understood;
+- every `[n]` must stand for an article.
+
+What does not match is named in a notice below the answer and stored in the
+trace. It is a warning, not a filter: the user has read the text by then. Holding
+the answer back until it is checked would give up streaming. The check also
+cannot tell whether a sentence says what the cited article says.
+
+Titles and summaries are written by strangers. Characters that people cannot see
+are removed, summaries end after 300 characters, only `http(s)` links are
+accepted, and the text reaches the model as a tool result marked as a quote,
+never as part of the instructions. That makes a planted instruction less likely
+to work; it does not make it impossible. What limits the damage is that the three
+tools can only read.
 
 ### Access and limits
 
@@ -95,6 +126,7 @@ down, every question stands alone.
 | Gemini is overloaded (5xx) | Up to three attempts, then the rules |
 | Quota used up, timeout or empty answer before the first word | An answer from the rules, which says no model wrote it |
 | The model stops in the middle of an answer | The text so far and a notice; the turn is not remembered |
+| The answer has a figure or a source that is not in the data | The answer and a notice that names it |
 | The browser disconnects | The model call is cancelled; the turn is not remembered |
 
 `AGENT_BACKEND=rules` always uses the rules: tools picked by keyword and a fixed

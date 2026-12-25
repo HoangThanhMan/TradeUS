@@ -16,7 +16,7 @@ import {
   IconBulb,
 } from '@tabler/icons-react';
 
-import { streamChat } from '@/src/services/chatStream';
+import { streamChat, type ChatSource } from '@/src/services/chatStream';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -28,6 +28,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  sources?: ChatSource[];
   notice?: string; // shown below the answer
 }
 
@@ -113,8 +114,9 @@ export function ChatbotPanel({
         },
         controller.signal,
       );
-      for await (const { text, notice } of events) {
+      for await (const { text, sources, notice } of events) {
         if (text) update((m) => ({ content: m.content + text }));
+        if (sources) update(() => ({ sources }));
         if (notice) update(() => ({ notice }));
       }
     } catch (error) {
@@ -266,6 +268,28 @@ export function ChatbotPanel({
                       {message.content}
                     </ReactMarkdown>
                   </div>
+
+                  {message.sources && (
+                    <ul
+                      aria-label="Sources"
+                      className="mt-2 pt-2 border-t border-gray-300 space-y-1 text-[11px] text-gray-600"
+                    >
+                      {message.sources.map((source) => (
+                        <li key={source.n}>
+                          [{source.n}]{' '}
+                          <a
+                            href={source.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline hover:text-gray-900"
+                          >
+                            {source.title}
+                          </a>{' '}
+                          {source.published_at.slice(0, 10)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
                   {message.notice && (
                     <p className="text-[11px] mt-1 italic text-gray-600">

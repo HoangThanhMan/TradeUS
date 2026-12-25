@@ -4,6 +4,7 @@ The market agent: answers one message at a time as a stream of events.
 | Event | Meaning |
 |---|---|
 | ``{"text": "..."}`` | The next piece of the answer |
+| ``{"sources": [{n, title, link, published_at}]}`` | The articles cited as [n] |
 | ``{"notice": "..."}`` | Something the user should know about the answer |
 | ``{"trace": {...}}`` | Always last: backend, tool calls, tokens, error |
 """
@@ -21,7 +22,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pymongo.errors import PyMongoError
 
 from app.config import settings
-from app.graph import ChatState, Turn, build_graph, user_message
+from app.graph import Turn, build_graph, new_turn
 from app.llm import LLMClient
 from app.tools import normalise_symbol
 from app.traces import AgentTrace
@@ -116,7 +117,7 @@ class Agent:
             await asyncio.wait({task})
 
     async def _stream(self, turn: Turn, thread_id: str | None) -> AsyncIterator[dict[str, Any]]:
-        question: ChatState = {"messages": [user_message(turn.question)], "rounds": 0}
+        question = new_turn(turn.question)
         if not (thread_id and self._connect_memory):
             return self._forgetful.astream(question, context=turn, stream_mode="custom")
         graph = await self._graph_with_memory()

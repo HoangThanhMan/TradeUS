@@ -10,9 +10,18 @@ export interface ChatRequest {
   conversationId?: string;
 }
 
+// An article the answer cites as [n].
+export interface ChatSource {
+  n: number;
+  title: string;
+  link: string;
+  published_at: string;
+}
+
 export interface ChatEvent {
   text?: string;
   notice?: string;
+  sources?: ChatSource[];
 }
 
 export async function* streamChat(

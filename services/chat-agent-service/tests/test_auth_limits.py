@@ -14,7 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app import tools
 from app.agent import Agent
-from app.config import settings
+from app.config import Settings, settings
 from app.limits import Limits
 from app.main import app
 from tests.fakes import JWT_SECRET, FakeLLM, bearer
@@ -113,6 +113,11 @@ class TestLogin:
         assert response.status_code == 404
 
 
+def test_a_limit_of_zero_is_refused_at_startup():
+    with pytest.raises(ValueError, match="chat_rate_per_minute"):
+        Settings(chat_rate_per_minute=0)
+
+
 class TestLimits:
     """5 questions a minute for a user, 7 answers of the model for everybody."""
 
@@ -133,7 +138,7 @@ class TestLimits:
 
     def test_a_busy_minute_is_answered_without_the_model(self, client, llm, monkeypatch):
         async def news(query, symbol=None, limit=5):
-            return {"results": [{"title": "A Real Headline"}]}
+            return {"results": [{"title": "A Real Headline", "link": "https://x.com/1"}]}
 
         monkeypatch.setitem(tools.TOOL_REGISTRY, "search_news", news)
         for number in range(7):

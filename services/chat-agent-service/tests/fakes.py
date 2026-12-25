@@ -146,3 +146,41 @@ class StubEmbedder:
 def tiny_world() -> FrozenWorld:
     """One pair and three articles behind the real tools."""
     return FrozenWorld(FIXTURES, VECTORS, StubEmbedder())
+
+
+# Tool calls with their results, as the evaluation and the checks receive them.
+SNAPSHOT = {
+    "name": "get_market_snapshot",
+    "arguments": {"symbol": "BTCUSDT"},
+    "result": {
+        "symbol": "BTCUSDT",
+        "interval": "1h",
+        "as_of": "2026-12-25T06:00:00Z",
+        "last_close": 49372.12,
+        "change_24h_pct": -1.5231,
+        "high_24h": 95000.4,
+        "low_24h": 47210.0,
+        "rsi_14": 61.38,
+        "volatility_24h_pct": 0.4127,
+    },
+}
+
+FRESH = {
+    "title": "SOL Strategies Sells 35% of its Solana Holdings to Repay Debt",
+    "link": "https://finance.yahoo.com/news/sol-strategies-170800.html",
+    "symbol": "SOLUSDT",
+    "published_at": "2026-12-24T17:08:00",
+    "summary": "The company sold $2.57M of tokens after 17 months.",
+}
+OLD = {
+    "title": "Solana Foundation launches solana.ai so AI agents can trade",
+    "link": "https://finance.yahoo.com/news/solana-ai-193100.html",
+    "symbol": "SOLUSDT",
+    "published_at": "2026-11-23T19:31:00",
+    "summary": "A hub where AI agents can pay for online services in USDC.",
+}
+NEWS = {
+    "name": "search_news",
+    "arguments": {"query": "solana", "symbol": "SOLUSDT"},
+    "result": {"count": 2, "results": [FRESH, OLD]},
+}

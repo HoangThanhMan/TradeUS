@@ -383,6 +383,8 @@ The turn is a LangGraph state machine: at most 3 tool rounds, tools of one round
 
 Only signed-in users can ask, at most 5 questions a minute each. When everybody together asks more than the free model quota allows, the answer comes from fixed rules instead of an error.
 
+**Answers can be checked.** The model cites articles by number and never sees a link; the links under an answer come from the index. After the last word, every figure is compared with the tool results, and one that is not there is named in a notice.
+
 **A failure never becomes a made-up answer.** A tool that fails returns an error the model can report. When Gemini fails before the first word, a keyword planner answers from the same tools and says that no model wrote the text; when it fails later, the user sees that the answer was cut off.
 
 How it works and why: [`services/chat-agent-service/README.md`](services/chat-agent-service/README.md).

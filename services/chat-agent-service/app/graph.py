@@ -2,11 +2,11 @@
 One chat turn as a LangGraph state machine.
 
     START ─► model ◄──► tools
-               ├─► remember ─► END        the answer is complete
-               ├─► rules ─► remember      the model failed before its first word
-               └─► END                    it failed later: nothing is remembered
+               ├─► finish ─► END          the answer is complete, or it was cut off
+               └─► rules ─► finish        the model failed before its first word
 
-Nodes write events for the user with ``get_stream_writer()`` while they run.
+``finish`` names the sources, checks the figures and remembers the turn, unless it
+was cut off. Nodes write events for the user with ``get_stream_writer()``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from google.genai import types
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -25,9 +25,11 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app.config import settings
+from app.guardrails import check_answer
 from app.llm import LLMClient, LLMUnavailable, TextDelta
 from app.prompt import build_system_prompt
 from app.rules import answer_by_rules
+from app.sources import Source, Sources
 from app.tools import run_tool
 from app.traces import AgentTrace
 
@@ -35,17 +37,25 @@ from app.traces import AgentTrace
 HISTORY_TURNS = 6
 
 
-class ChatState(TypedDict, total=False):
+class PastTurn(TypedDict):
     """
-    What is stored per conversation.
+    A completed turn.
 
     Messages are JSON strings: thought signatures are bytes, which the store
     could not keep inside a plain document.
     """
 
+    messages: list[str]
+    sources: list[Source]  # the articles its searches found
+
+
+class ChatState(TypedDict, total=False):
+    """What is stored per conversation."""
+
     messages: list[str]  # the current turn
+    sources: list[Source]
     rounds: int  # tool rounds of the current turn
-    turns: list[list[str]]  # completed turns, oldest first
+    turns: list[PastTurn]  # oldest first
 
 
 @dataclass
@@ -59,11 +69,12 @@ class Turn:
     trace: AgentTrace
     deadline: float  # in event loop time
     answer: str = ""  # everything the user has been sent so far
+    cut_off: bool = False
 
 
-def user_message(text: str) -> str:
-    """A question in the form the state keeps."""
-    return _dump(types.Content(role="user", parts=[types.Part(text=text)]))
+def new_turn(question: str) -> ChatState:
+    """The input that starts a turn; what is remembered stays as it is."""
+    return {"messages": [_dump(_text("user", question))], "sources": [], "rounds": 0}
 
 
 def build_graph(
@@ -76,11 +87,10 @@ def build_graph(
 
     async def ask_model(
         state: ChatState, runtime: Runtime[Turn]
-    ) -> Command[Literal["tools", "rules", "remember", "__end__"]]:
+    ) -> Command[Literal["tools", "rules", "finish"]]:
         turn = runtime.context
         write = get_stream_writer()
-        earlier = [message for past in state.get("turns", []) for message in past]
-        contents = [_load(message) for message in [*earlier, *state["messages"]]]
+        contents, _ = _shown(state)
         may_use_tools = state["rounds"] < settings.max_tool_rounds
         separator = "\n\n" if turn.answer else ""
         stream = llm.stream(
@@ -107,13 +117,14 @@ def build_graph(
             )
             if turn.answer:
                 write({"notice": "The answer was cut off. Please ask again."})
-                return Command(goto=END)
+                turn.cut_off = True
+                return Command(goto="finish")
             return Command(goto="rules")
 
         turn.trace.usage += final.usage
         return Command(
             update={"messages": [*state["messages"], _dump(final.content)]},
-            goto="tools" if wants_tools else "remember",
+            goto="tools" if wants_tools else "finish",
         )
 
     async def run_tools(state: ChatState, runtime: Runtime[Turn]) -> ChatState:
@@ -123,10 +134,15 @@ def build_graph(
             *(run_tool(call.name, call.args or {}, runtime.context.trace) for call in calls)
         )
         runtime.context.trace.rounds += 1
+        sources = Sources(_shown(state)[1])
         responses = [
             types.Part(
                 function_response=types.FunctionResponse(
-                    id=call.id, name=call.name, response={"result": result}
+                    id=call.id,
+                    name=call.name,
+                    response={
+                        "result": sources.number(result) if call.name == "search_news" else result
+                    },
                 )
             )
             for call, result in zip(calls, results, strict=True)
@@ -134,31 +150,93 @@ def build_graph(
         reply = types.Content(role="user", parts=responses)
         return {
             "messages": [*state["messages"], _dump(reply)],
+            "sources": [*state["sources"], *sources.found],
             "rounds": state["rounds"] + 1,
         }
 
     async def use_rules(state: ChatState, runtime: Runtime[Turn]) -> ChatState:
         turn = runtime.context
         turn.trace.backend = "rules"
-        turn.answer = await answer_by_rules(turn.question, turn.symbol, turn.trace)
+        sources = Sources(_shown(state)[1])
+        turn.answer = await answer_by_rules(turn.question, turn.symbol, turn.trace, sources)
         get_stream_writer()({"text": turn.answer})
-        reply = types.Content(role="model", parts=[types.Part(text=turn.answer)])
-        return {"messages": [user_message(turn.question), _dump(reply)]}
+        return {
+            "messages": [_dump(_text("user", turn.question)), _dump(_text("model", turn.answer))],
+            "sources": sources.found,
+        }
 
-    async def remember(state: ChatState) -> ChatState:
-        turns = [*state.get("turns", []), state["messages"]]
-        return {"turns": turns[-HISTORY_TURNS:], "messages": []}
+    async def finish(state: ChatState, runtime: Runtime[Turn]) -> ChatState:
+        turn = runtime.context
+        write = get_stream_writer()
+        contents, known = _shown(state)
+        sources = Sources(known)
+
+        turn.trace.sources = sources.cited(turn.answer)
+        if turn.trace.sources:
+            write({"sources": turn.trace.sources})
+        if turn.trace.backend != "rules":  # those only copy figures
+            found = check_answer(
+                turn.answer,
+                _questions(contents),
+                [*_tool_results(contents), {"arguments": {}, "result": turn.current_price}],
+                sources.numbers,
+            )
+            turn.trace.unverified = [
+                *found.unsupported_numbers,
+                *(f"[{number}]" for number in found.invalid_citations),
+            ]
+            if notice := found.notice():
+                write({"notice": notice})
+
+        if turn.cut_off:
+            return {"messages": [], "sources": []}
+        past = PastTurn(messages=state["messages"], sources=state["sources"])
+        turns = [*state.get("turns", []), past]
+        return {"turns": turns[-HISTORY_TURNS:], "messages": [], "sources": []}
 
     graph = StateGraph(ChatState, context_schema=Turn)
     graph.add_node("model", ask_model)
     graph.add_node("tools", run_tools)
     graph.add_node("rules", use_rules)
-    graph.add_node("remember", remember)
+    graph.add_node("finish", finish)
     graph.add_conditional_edges(START, first_node)
     graph.add_edge("tools", "model")
-    graph.add_edge("rules", "remember")
-    graph.add_edge("remember", END)
+    graph.add_edge("rules", "finish")
+    graph.add_edge("finish", END)
     return graph.compile(checkpointer=checkpointer)
+
+
+def _shown(state: ChatState) -> tuple[list[types.Content], list[Source]]:
+    """What the model gets to see: the remembered turns and the current one."""
+    turns = [*state.get("turns", []), state]
+    contents = [_load(message) for turn in turns for message in turn["messages"]]
+    return contents, [source for turn in turns for source in turn["sources"]]
+
+
+def _questions(contents: list[types.Content]) -> str:
+    parts = [part for content in contents if content.role == "user" for part in content.parts]
+    return "\n".join(part.text for part in parts if part.text)
+
+
+def _tool_results(contents: list[types.Content]) -> list[dict[str, Any]]:
+    """Arguments and results of all tool calls, in the form ``check_answer`` takes."""
+    parts = [part for content in contents for part in content.parts]
+    return [
+        *(
+            {"arguments": part.function_call.args or {}, "result": None}
+            for part in parts
+            if part.function_call
+        ),
+        *(
+            {"arguments": {}, "result": part.function_response.response}
+            for part in parts
+            if part.function_response
+        ),
+    ]
+
+
+def _text(role: str, text: str) -> types.Content:
+    return types.Content(role=role, parts=[types.Part(text=text)])
 
 
 def _dump(content: types.Content) -> str:

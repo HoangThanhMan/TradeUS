@@ -6,6 +6,7 @@ Reads settings from environment variables with sensible defaults.
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,8 +35,8 @@ class Settings(BaseSettings):
 
     # Questions a minute: for one user, and answers of the model for all of them
     # together. More than that are answered by rules.
-    chat_rate_per_minute: int = 5
-    chat_global_per_minute: int = 7
+    chat_rate_per_minute: int = Field(5, ge=1)
+    chat_global_per_minute: int = Field(7, ge=1)
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

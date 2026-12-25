@@ -8,8 +8,10 @@ serves when Gemini fails or ``AGENT_BACKEND=rules``, and the text says so.
 from __future__ import annotations
 
 import asyncio
+import unicodedata
 from typing import Any
 
+from app.sources import Sources
 from app.tools import run_tool
 from app.traces import AgentTrace
 
@@ -21,10 +23,13 @@ MARKET_WORDS = (
     # question even though it names none of the words above
     "buy", "sell", "hold", "entry", "invest", "worth", "should i",
     "good time", "right now", "opportunity", "position",
+    # Vietnamese
+    "giá", "mua", "bán", "tăng", "giảm", "xu hướng", "biến động", "dự đoán", "đầu tư",
 )
 SENTIMENT_WORDS = (
     "sentiment", "mood", "feel", "bullish", "bearish", "fear", "greed",
     "optimis", "pessimis", "confidence", "hype", "panic",
+    "tâm lý", "cảm xúc", "lạc quan", "bi quan", "sợ hãi", "tham lam",
 )
 
 
@@ -37,7 +42,7 @@ def plan_tools(message: str, symbol: str) -> list[dict[str, Any]]:
     market question where real headlines are unhelpful. The other two are gated
     on the question actually being about the market or mood.
     """
-    lowered = message.lower()
+    lowered = unicodedata.normalize("NFC", message).lower()
     planned: list[dict[str, Any]] = []
 
     if any(word in lowered for word in MARKET_WORDS):
@@ -106,9 +111,9 @@ def render_rule_based_answer(
         )
 
     news = results.get("search_news")
-    if news and news.get("results"):
+    if news and news.get("articles"):
         headlines = "\n".join(
-            f"• {item['title']}" for item in news["results"][:3]
+            f"• {item['title']} [{item['n']}]" for item in news["articles"][:3]
         )
         paragraphs.append(f"💡 Recent coverage:\n{headlines}")
     elif news and news.get("error"):
@@ -123,13 +128,15 @@ def render_rule_based_answer(
     return "\n\n".join(paragraphs)
 
 
-async def answer_by_rules(message: str, symbol: str, trace: AgentTrace) -> str:
+async def answer_by_rules(
+    message: str, symbol: str, trace: AgentTrace, sources: Sources
+) -> str:
     """Pick the tools, run them and render what they returned."""
     planned = plan_tools(message, symbol)
     results = await asyncio.gather(
         *(run_tool(call["name"], call["args"], trace) for call in planned)
     )
     trace.rounds += 1
-    return render_rule_based_answer(
-        symbol, {call["name"]: result for call, result in zip(planned, results, strict=True)}
-    )
+    by_tool = {call["name"]: result for call, result in zip(planned, results, strict=True)}
+    by_tool["search_news"] = sources.number(by_tool["search_news"])
+    return render_rule_based_answer(symbol, by_tool)
