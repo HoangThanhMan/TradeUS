@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     mongodb_database: str = "tradex_predictions"
 
     # Model Configuration
-    model_path: str = "models\crypto_predictor_btcusdt.pt"
+    model_path: str = "models/crypto_predictor_btcusdt.pt"
     default_symbol: str = "BTCUSDT"
     default_interval: str = "1h"
 
@@ -57,7 +57,9 @@ class Settings(BaseSettings):
 
     # Prediction Settings
     prediction_cache_ttl: int = 60  # seconds
-    price_buffer_size: int = 100  # number of candles to keep in buffer
+    price_buffer_size: int = 200  # closed candles kept per symbol and interval
+    # Pairs whose history is loaded at startup; match BINANCE_SYMBOLS of collector-price
+    backfill_symbols: str = "BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT"
     auto_predict: bool = False  # If True, auto predict when new price arrives; If False, only predict via API
 
     @property
@@ -66,6 +68,11 @@ class Settings(BaseSettings):
         if self.cors_origins == "*":
             return ["*"]
         return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    @property
+    def backfill_symbols_list(self) -> list[str]:
+        """Parse the backfill symbols as an upper-case list."""
+        return [s.strip().upper() for s in self.backfill_symbols.split(",") if s.strip()]
 
 
 @lru_cache

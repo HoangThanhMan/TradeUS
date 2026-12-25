@@ -45,7 +45,7 @@ them, so start order does not matter.
 | `ws-gateway.{INSTANCE_ID}` | ws-gateway | `tradex.prices` / `price.#` | non-durable, auto-delete, no-ack | One queue per replica so every replica gets every tick. A missed tick is replaced by the next one, so there is no point persisting it. |
 | `ws-gateway.sentiment.{INSTANCE_ID}` | ws-gateway | `sentiment.exchange` / `sentiment.result.#`, `sentiment.alert.#`, `sentiment.batch.#` | non-durable, auto-delete, no-ack | Same fan-out to every replica. |
 | `ws-gateway.alert.{INSTANCE_ID}` | ws-gateway | `alert.exchange` / `alert.notification.#`, `alert.email.#` | non-durable, auto-delete, no-ack | Same fan-out to every replica. |
-| `prediction.price.queue` | prediction-service | `tradex.prices` / `price.#` | durable, `x-message-ttl` 60 s | Ticks older than a minute are useless to the predictor. |
+| `prediction.price.queue` | prediction-service | `tradex.prices` / `price.#` | durable, `x-message-ttl` 60 s | The service keeps only closed candles and reloads missed ones from Binance, so old messages have no value. |
 | `symbol-alert.sentiment.queue` | symbol-alert-service | `sentiment.exchange` / `sentiment.alert.#` | durable, ack after processing | An alert must not be lost while the service restarts. |
 | `email.send.queue` | email-service | `email.exchange` / `email.send.#` | durable, ack after processing | Same for outgoing email. |
 

@@ -52,7 +52,7 @@ You have tools that read this platform's own live data. Use them rather than \
 your own recollection: your training data is stale, and the user is asking \
 about right now.
 
-- For price direction, forecasts, or buy/sell questions -> get_prediction
+- For price, trend, volatility or "is now a good time" -> get_market_snapshot
 - For market mood or sentiment questions -> get_sentiment_summary
 - For "what is happening" or anything that should cite real news -> search_news
 
@@ -63,6 +63,10 @@ Answering:
 - Ground every claim in tool output. If a tool failed, say so plainly.
 - Be concise: 2-4 short paragraphs, under 150 words.
 - Give both the bullish and bearish read where it is genuinely ambiguous.
+- Never tell the user to buy, sell or hold, and never predict a price. If \
+asked, say the platform has no reliable forecast, then describe what the data \
+shows.
+- Snapshot figures come from closed hourly candles: say what time they are from.
 - Emojis sparingly (📈 📉 💡 ⚠️).
 - Close by noting this is not financial advice.
 
@@ -249,11 +253,11 @@ def _extract_text(reply: Any) -> str:
 # Rule-based backend
 # ---------------------------------------------------------------------------
 
-PREDICTION_WORDS = (
-    # direction and forecasting
+MARKET_WORDS = (
+    # price and direction
     "predict", "forecast", "price", "target", "direction", "signal", "outlook",
-    "trend", "move", "going",
-    # trade decisions -- "is now a good time to look at it?" is a prediction
+    "trend", "move", "going", "volatil", "rsi",
+    # trade decisions -- "is now a good time to look at it?" is a market
     # question even though it names none of the words above
     "buy", "sell", "hold", "entry", "invest", "worth", "should i",
     "good time", "right now", "opportunity", "position",
@@ -274,13 +278,13 @@ def plan_tools(message: str, symbol: str) -> list[dict[str, Any]]:
     ``search_news`` always runs. It is the grounding tool: its whole purpose is
     to anchor answers in real articles instead of recollection, and there is no
     market question where real headlines are unhelpful. The other two are gated
-    on the question actually being about forecasts or mood.
+    on the question actually being about the market or mood.
     """
     lowered = message.lower()
     planned: list[dict[str, Any]] = []
 
-    if any(word in lowered for word in PREDICTION_WORDS):
-        planned.append({"name": "get_prediction", "args": {"symbol": symbol}})
+    if any(word in lowered for word in MARKET_WORDS):
+        planned.append({"name": "get_market_snapshot", "args": {"symbol": symbol}})
     if any(word in lowered for word in SENTIMENT_WORDS):
         planned.append({"name": "get_sentiment_summary", "args": {"symbol": symbol}})
 
@@ -309,22 +313,21 @@ def render_rule_based_answer(
     """Compose an answer from tool output, with no model involved."""
     paragraphs: list[str] = []
 
-    prediction = results.get("get_prediction")
-    if prediction and "error" not in prediction:
-        change = prediction.get("price_change_percent")
-        arrow = "📈" if (change or 0) > 0 else "📉"
+    snapshot = results.get("get_market_snapshot")
+    if snapshot and "error" not in snapshot:
+        change = snapshot["change_24h_pct"]
+        arrow = "📈" if change > 0 else "📉"
         paragraphs.append(
-            f"{arrow} The model's next-{prediction.get('interval', '1h')} call on "
-            f"{symbol} is {prediction.get('signal', 'HOLD')}: "
-            f"${prediction.get('current_price')} → "
-            f"${prediction.get('predicted_price')} ({change:+.2f}%)."
-            if change is not None
-            else f"{arrow} Signal for {symbol}: {prediction.get('signal', 'HOLD')}."
+            f"{arrow} {symbol} closed at ${snapshot['last_close']:,.2f} "
+            f"({change:+.2f}% over 24 hours, range "
+            f"${snapshot['low_24h']:,.2f} to ${snapshot['high_24h']:,.2f}). "
+            f"RSI(14) is {snapshot['rsi_14']:.1f}. "
+            f"Hourly candles up to {snapshot['as_of']}."
         )
-    elif prediction:
+    elif snapshot:
         paragraphs.append(
-            f"⚠️ No prediction available for {symbol} right now — "
-            f"{_error_message(prediction)}."
+            f"⚠️ No market data available for {symbol} right now — "
+            f"{_error_message(snapshot)}."
         )
 
     sentiment = results.get("get_sentiment_summary")

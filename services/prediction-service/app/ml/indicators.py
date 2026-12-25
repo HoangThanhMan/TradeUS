@@ -33,9 +33,11 @@ class TechnicalIndicatorCalculator:
         gains = np.where(deltas > 0, deltas, 0)
         losses = np.where(deltas < 0, -deltas, 0)
 
-        # Use simple moving average for calculation
-        avg_gain = np.mean(gains[-window:])
-        avg_loss = np.mean(losses[-window:])
+        # Wilder smoothing over the whole series, as `ta.RSIIndicator` does
+        avg_gain, avg_loss = gains[0], losses[0]
+        for gain, loss in zip(gains[1:], losses[1:], strict=True):
+            avg_gain += (gain - avg_gain) / window
+            avg_loss += (loss - avg_loss) / window
 
         if avg_loss == 0:
             return 100.0
@@ -74,7 +76,7 @@ class TechnicalIndicatorCalculator:
     def calculate_bollinger_width(
         closes: np.ndarray, window: int = 20, num_std: float = 2
     ) -> float:
-        """Calculate Bollinger Bands width for the latest data point."""
+        """Bollinger Bands width, in percent, for the latest data point."""
         if len(closes) < window:
             return 0.0
 
@@ -85,9 +87,8 @@ class TechnicalIndicatorCalculator:
         upper = sma + num_std * std
         lower = sma - num_std * std
 
-        # Width as percentage
         if sma > 0:
-            width = (upper - lower) / sma
+            width = (upper - lower) / sma * 100
         else:
             width = 0.0
 

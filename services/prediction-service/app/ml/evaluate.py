@@ -41,7 +41,8 @@ import pandas as pd
 import requests
 import torch
 
-from app.ml.model_manager import ModelManager, TechnicalIndicatorCalculator
+from app.ml.indicators import TechnicalIndicatorCalculator
+from app.ml.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,13 @@ BINANCE_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines"
 
 # Feature order the checkpoint was trained on (train_v3.ipynb).
 FEATURE_COLS = ["log_ret", "volume_log", "sentiment", "rsi", "macd", "bb_width"]
+INDICATOR_COLS = ["rsi", "macd", "bb_width"]
+
+# Candles the live service holds when it predicts: a startup backfill of 200
+# minus the unfinished one.
+SERVING_BUFFER = 199
+
+SERVING_ROW = "LSTM (live serving path)"
 
 # Repository root, derived from this file's location:
 # <repo>/services/prediction-service/app/ml/evaluate.py -> up 3 levels for the
@@ -80,6 +88,7 @@ class EvalDataset:
     last_log_ret: np.ndarray  # (n_samples,) last observed log return in window
     base_close: np.ndarray  # (n_samples,) close the predicted return applies to
     time_index: pd.DatetimeIndex  # (n_samples,) timestamp of each sample
+    bars: pd.DataFrame  # every bar with its features; sample k ends at row k + window
     feature_cols: list[str] = field(default_factory=lambda: list(FEATURE_COLS))
 
 
@@ -253,6 +262,7 @@ def build_dataset(
         last_log_ret=np.array(last_rets, dtype=np.float64),
         base_close=np.array(base_closes, dtype=np.float64),
         time_index=df.index[window_size:],
+        bars=df,
     )
 
 
@@ -356,38 +366,53 @@ def predict_log_returns(
     return pred_scaled.flatten()
 
 
-def check_serving_feature_parity(dataset: EvalDataset) -> dict[str, Any]:
+def build_serving_windows(
+    dataset: EvalDataset, split: int, window_size: int
+) -> np.ndarray:
     """
-    Compare the training-time bb_width against the one the live service computes.
+    Rebuild the test windows the way the live service builds them.
 
-    ``TechnicalIndicatorCalculator.calculate_bollinger_width`` returns a
-    fraction; ``ta.BollingerBands.bollinger_wband`` (used to train) returns a
-    percentage. If those disagree, the service feeds the model a feature on a
-    different scale than it was trained on, and the accuracy reported here is
-    not the accuracy production gets.
+    For every test sample this calls the serving code on the closed candles up
+    to the bar the prediction starts from, with that bar's sentiment repeated
+    over the whole window. Unlike the training windows, these include that bar.
     """
-    closes = dataset.base_close
-    sample_end = min(len(closes) - 1, 400)
-    window = closes[:sample_end]
+    candles = dataset.bars[["close", "volume"]].to_dict("records")
+    sentiment = dataset.bars["sentiment"].to_numpy()
 
-    # Line the two up on the same bar. base_close[j] is the close at feature row
-    # (j + window_size), and X[j][-1] is feature row (j + window_size - 1), so the
-    # bb_width matching the last close in `window` (row sample_end - 1 + window_size)
-    # lives at X[sample_end][-1].
-    training_bb = float(dataset.X[sample_end, -1, FEATURE_COLS.index("bb_width")])
-    serving_bb = float(
-        TechnicalIndicatorCalculator.calculate_bollinger_width(
-            window, window=20, num_std=2
+    windows = []
+    for sample in range(split, len(dataset.X)):
+        last = sample + window_size
+        features = TechnicalIndicatorCalculator.calculate_features(
+            candles[last + 1 - SERVING_BUFFER : last + 1], float(sentiment[last])
         )
-    )
+        windows.append(features[-window_size:])
+    return np.array(windows, dtype=np.float32)
 
-    ratio = training_bb / serving_bb if serving_bb else float("nan")
-    return {
-        "training_bb_width_sample": training_bb,
-        "serving_bb_width_sample": serving_bb,
-        "ratio_training_over_serving": ratio,
-        "scales_match": bool(abs(ratio - 1.0) < 0.5),
-    }
+
+def check_serving_feature_parity(
+    dataset: EvalDataset, serving_windows: np.ndarray, split: int
+) -> dict[str, Any]:
+    """
+    Compare the indicators the service computes with the ones used in training.
+
+    The service sees a short buffer and has its own implementation, so both the
+    formulas and the warm-up can differ. Uses the first row of each window,
+    which has the least history behind it.
+    """
+    rows = np.arange(split, len(dataset.X)) + 1
+    result: dict[str, Any] = {"buffer_size": SERVING_BUFFER, "features": {}}
+    for name in INDICATOR_COLS:
+        training = dataset.bars[name].to_numpy()[rows]
+        serving = serving_windows[:, 0, FEATURE_COLS.index(name)]
+        result["features"][name] = {
+            "max_abs_diff": float(np.max(np.abs(serving - training))),
+            "training_std": float(np.std(training)),
+        }
+    result["matches"] = all(
+        f["max_abs_diff"] < 0.01 * f["training_std"]
+        for f in result["features"].values()
+    )
+    return result
 
 
 def check_dataset_reproduction(
@@ -414,26 +439,6 @@ def check_dataset_reproduction(
         "abs_delta_usd": delta,
         "matches": bool(delta < 1.0),
     }
-
-
-def evaluate_bb_width_mismatch(
-    manager: ModelManager,
-    X_test: np.ndarray,
-    y_test: np.ndarray,
-    base_close: np.ndarray,
-) -> dict[str, Any]:
-    """
-    Re-score the model with bb_width divided by 100 (the serving-path scale).
-
-    Isolates the impact of the train/serve feature mismatch: same model, same
-    windows, only that one feature rescaled to what the service supplies.
-    """
-    X_serving = X_test.copy()
-    bb_idx = FEATURE_COLS.index("bb_width")
-    X_serving[:, :, bb_idx] = X_serving[:, :, bb_idx] / 100.0
-
-    pred = predict_log_returns(manager, X_serving)
-    return score_predictions("LSTM (serving-path bb_width)", pred, y_test, base_close)
 
 
 # ---------------------------------------------------------------------------
@@ -590,33 +595,33 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines.append("## Train/serve parity check")
     lines.append("")
-    if parity["scales_match"]:
+    lines.append(
+        "Largest difference between the indicators the live service computes from "
+        f"{parity['buffer_size']} candles and the training values, over all test "
+        "windows:"
+    )
+    lines.append("")
+    lines.append("| Feature | Max abs. difference | Std. dev. in training data |")
+    lines.append("|---|---|---|")
+    for name, values in parity["features"].items():
         lines.append(
-            "`bb_width` is computed on the same scale in training and in the live "
-            "service. No mismatch found."
+            f"| `{name}` | {values['max_abs_diff']:.6f} "
+            f"| {values['training_std']:.6f} |"
         )
-    else:
-        lines.append(
-            "**Mismatch found.** `bb_width` reaches the model on a different scale "
-            "in the live service than it did in training:"
-        )
-        lines.append("")
-        lines.append(
-            "- Training (`ta.BollingerBands.bollinger_wband`, a percentage): "
-            f"`{parity['training_bb_width_sample']:.6f}`"
-        )
-        lines.append(
-            "- Serving (`TechnicalIndicatorCalculator.calculate_bollinger_width`, "
-            f"a fraction): `{parity['serving_bb_width_sample']:.6f}`"
-        )
-        lines.append(f"- Ratio: **{parity['ratio_training_over_serving']:.1f}x**")
-        lines.append("")
-        lines.append(
-            "The `LSTM (serving-path bb_width)` row re-scores the same checkpoint on "
-            "the same windows with only that feature rescaled to what production "
-            "supplies. The gap between it and `LSTM (ours)` is what the service is "
-            "losing to the bug."
-        )
+    lines.append("")
+    lines.append(
+        "The indicators match (every difference is under 1% of the feature's "
+        "standard deviation)."
+        if parity["matches"]
+        else "**Mismatch found.** At least one difference exceeds 1% of the "
+        "feature's standard deviation."
+    )
+    lines.append("")
+    lines.append(
+        f"The `{SERVING_ROW}` row scores the same checkpoint on windows built by the "
+        "serving code: live indicators, the newest closed candle included, and one "
+        "sentiment value for the whole window."
+    )
     lines.append("")
 
     lines.append("## Caveats")
@@ -761,11 +766,16 @@ def run_evaluation(
         score_predictions("LSTM (ours)", pred_lstm, y_test, base_close_test),
     ]
 
-    parity = check_serving_feature_parity(dataset)
-    if not parity["scales_match"]:
-        results.append(
-            evaluate_bb_width_mismatch(manager, X_test, y_test, base_close_test)
+    serving_windows = build_serving_windows(dataset, split, manager.window_size)
+    results.append(
+        score_predictions(
+            SERVING_ROW,
+            predict_log_returns(manager, serving_windows),
+            y_test,
+            base_close_test,
         )
+    )
+    parity = check_serving_feature_parity(dataset, serving_windows, split)
 
     os.makedirs(EVAL_DIR, exist_ok=True)
 
@@ -808,8 +818,13 @@ def run_evaluation(
             "scale statistics into training. It flatters the numbers slightly and "
             "should be fixed on the next retrain.",
             "Training windows end one bar before the bar whose return is predicted, "
-            "while the live service builds its window right up to the latest candle. "
-            "That one-bar offset is a second train/serve difference worth closing.",
+            "while the live service builds its window right up to the latest closed "
+            "candle. The live serving path row includes that difference.",
+            "Training volume comes from Binance USD-M futures, while the live service "
+            "reads the spot market, where volume is on a different scale. No row here "
+            "measures that: every row uses futures volume.",
+            "Training gives each hour its own sentiment. The live service has one "
+            "current value and repeats it over the whole window.",
             "Sentiment comes from a static 2021-2024 CSV, not from the live "
             "sentiment-service, so this says nothing about how the deployed "
             "sentiment feature behaves.",

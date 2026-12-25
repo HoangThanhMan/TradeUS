@@ -30,7 +30,7 @@ the same round run concurrently.
 
 | Tool | Backed by |
 |---|---|
-| `get_prediction(symbol, interval?)` | `prediction-service` `GET /predictions/predict` |
+| `get_market_snapshot(symbol)` | `prediction-service` `GET /market/snapshot` |
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` `GET /sentiments/symbol/{s}/average` |
 | `search_news(query, symbol?, limit?)` | Qdrant `news_chunks` top-k |
 

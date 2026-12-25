@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.ml.candle_buffer import MIN_CANDLES, MODEL_INTERVAL, MODEL_SYMBOL
 from app.ml.model_manager import model_manager
 from app.config import settings
 from app.services import get_sentiment_client
@@ -58,20 +59,25 @@ async def get_prediction(
     """
     Get price prediction for the specified symbol and interval.
     
-    - **symbol**: Trading pair symbol (e.g., BTCUSDT, ETHUSDT)
-    - **interval**: Time interval (e.g., 1h, 4h, 1d)
+    - **symbol**: Trading pair symbol; only BTCUSDT is supported
+    - **interval**: Time interval; only 1h is supported
     
     Returns prediction with current price, predicted price, change percentage,
     trading signal, and sentiment score.
     """
+    symbol = symbol.upper()
+    if (symbol, interval) != (MODEL_SYMBOL, MODEL_INTERVAL):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Model was trained on {MODEL_SYMBOL} {MODEL_INTERVAL} only",
+        )
+
     if not model_manager.is_loaded:
         raise HTTPException(
             status_code=503,
             detail="Model not loaded. Please try again later."
         )
-    
-    symbol = symbol.upper()
-    
+
     if not model_manager.can_predict(symbol, interval):
         buffer_status = model_manager.get_buffer_status()
         current_size = 0
@@ -86,8 +92,8 @@ async def get_prediction(
                 "symbol": symbol,
                 "interval": interval,
                 "current_buffer_size": current_size,
-                "required_size": model_manager.window_size,
-                "message": f"Need {model_manager.window_size} candles, have {current_size}"
+                "required_size": MIN_CANDLES,
+                "message": f"Need {MIN_CANDLES} candles, have {current_size}"
             }
         )
     

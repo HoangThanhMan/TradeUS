@@ -110,8 +110,13 @@ export class ProxyService {
 
   private handleAxiosError(error: AxiosError, service: ServiceName): never {
     const status = error.response?.status || HttpStatus.INTERNAL_SERVER_ERROR;
+    const body = error.response?.data as any;
+    // NestJS services send `message`; FastAPI sends `detail`, a string or an
+    // object with its own message.
     const message =
-      (error.response?.data as any)?.message ||
+      body?.message ||
+      body?.detail?.message ||
+      (typeof body?.detail === 'string' && body.detail) ||
       error.message ||
       'Service unavailable';
 
