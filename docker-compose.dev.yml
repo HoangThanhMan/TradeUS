@@ -91,8 +91,8 @@ services:
       - "127.0.0.1:6334:6334" # gRPC
     volumes:
       # Qdrant cannot skip minor versions when it upgrades stored data, so 1.21
-      # has its own volume. The old qdrant_data can be deleted once
-      # scripts.ingest_news has filled this one.
+      # has its own volume, which chat-agent-service fills after its start.
+      # The old qdrant_data can be deleted.
       - qdrant_news:/qdrant/storage
     healthcheck:
       # The qdrant image ships neither curl nor wget, so probe the REST port

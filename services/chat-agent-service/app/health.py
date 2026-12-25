@@ -10,7 +10,7 @@ dependencies are actually answering, not just an aggregate boolean.
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.config import settings
 from app.tools import qdrant
@@ -76,17 +76,20 @@ def describe_agent_backend() -> dict[str, Any]:
 
 
 @router.get("/health")
-async def health_check() -> dict[str, Any]:
+async def health_check(request: Request) -> dict[str, Any]:
     """Service health plus the state of every dependency the agent uses."""
     prediction = await _check_http_service(settings.prediction_service_url, "/health")
     sentiment = await _check_http_service(settings.sentiment_service_url, "/health")
     qdrant = _check_qdrant()
+    indexer = request.app.state.indexer
+    news_index = indexer.status() if indexer else {"status": "off"}
 
     # Degraded, not unhealthy: the agent answers with whatever tools respond.
     all_healthy = (
         prediction == "healthy"
         and sentiment == "healthy"
         and qdrant["status"] == "healthy"
+        and news_index["status"] != "failing"
     )
 
     return {
@@ -97,6 +100,7 @@ async def health_check() -> dict[str, Any]:
             "prediction_service": prediction,
             "sentiment_service": sentiment,
             "qdrant": qdrant,
+            "news_index": news_index,
         },
         "agent_backend": describe_agent_backend(),
     }

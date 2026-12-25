@@ -21,6 +21,7 @@ from app.agent import Agent
 from app.auth import require_secret
 from app.config import settings
 from app.health import router as health_router
+from app.ingest import NewsIndexer, ingest_once
 from app.limits import Limits
 from app.llm import GeminiClient
 from app.routes.chat_routes import router as chat_router
@@ -70,9 +71,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         ),
     )
 
+    interval = settings.ingest_interval_seconds
+    app.state.indexer = NewsIndexer(ingest_once, interval) if interval else None
+    indexing = asyncio.create_task(app.state.indexer.run()) if interval else None
+
     yield
 
     logger.info(f"Shutting down {settings.service_name}")
+    if indexing:
+        indexing.cancel()
     mongo.close()
     reset_clients()
 

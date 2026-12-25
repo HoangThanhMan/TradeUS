@@ -9,6 +9,7 @@ import asyncio
 import os
 import sys
 import unicodedata
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -16,12 +17,14 @@ from qdrant_client import QdrantClient
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import tools  # noqa: E402
+from app import clock, tools  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.prompt import build_system_prompt  # noqa: E402
 from app.qdrant_store import NewsChunk, ensure_collection, upsert_chunks  # noqa: E402
 from app.rules import plan_tools, render_rule_based_answer  # noqa: E402
 from app.tools import call_tool, normalise_symbol  # noqa: E402
+
+NOW = datetime(2026, 12, 25, 7, 0, tzinfo=timezone.utc)
 
 
 def run(coro):
@@ -233,6 +236,26 @@ class TestSearchNews:
         assert article["link"] == "https://x.com/1"
         assert article["published_at"] == "2026-12-24"
 
+    def test_can_be_limited_to_recent_days(self, index, monkeypatch):
+        """The two articles are 7 and 8 days old at this moment."""
+        now = datetime(2026, 12, 30, 23, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(clock, "utc_now", lambda: now)
+
+        result = run(tools.search_news("etf", days=7))
+
+        assert [a["title"] for a in result["results"]] == ["ETF inflows"]
+
+    def test_the_newest_of_the_relevant_articles_come_first(self, index):
+        """Similarity alone put month-old news on top of today's."""
+        chunk = NewsChunk("https://x.com/3", "ETF record", "Up.", "BTCUSDT", "2026-12-25", "y")
+        upsert_chunks(index, settings.qdrant_collection, [chunk], [[0.9, 0.5]])
+
+        def titles(**options):
+            return [a["title"] for a in run(tools.search_news("etf", **options))["results"]]
+
+        assert titles(limit=2) == ["ETF inflows", "ETF record"]
+        assert titles(limit=2, sort="newest") == ["ETF record", "ETF inflows"]
+
     def test_can_be_limited_to_one_pair(self, index):
         result = run(tools.search_news("etf", symbol="sol"))
 
@@ -256,10 +279,10 @@ class TestSearchNews:
 
         assert "Click" not in [a["title"] for a in result["results"]]
 
-    def test_a_missing_index_says_how_to_build_it(self, index):
+    def test_a_missing_index_is_reported(self, index):
         index.delete_collection(settings.qdrant_collection)
 
-        assert "ingest_news" in run(tools.search_news("etf"))["error"]
+        assert "not been indexed yet" in run(tools.search_news("etf"))["error"]
 
     def test_a_failed_embedding_is_reported_without_its_text(self, index, monkeypatch):
         """Google repeats the API key in some error texts."""
@@ -307,17 +330,22 @@ class TestCallTool:
     def test_the_prompt_names_exactly_the_available_tools(self):
         """A tool the prompt mentions but nobody registered is a dead end."""
         for name in tools.TOOL_REGISTRY:
-            assert name in build_system_prompt("BTCUSDT", None)
-        assert "get_prediction" not in build_system_prompt("BTCUSDT", None)
+            assert name in build_system_prompt("BTCUSDT", None, NOW)
+        assert "get_prediction" not in build_system_prompt("BTCUSDT", None, NOW)
 
     def test_system_prompt_names_the_pairs_with_data(self):
         """Asked for SOL with a BTC chart open, the agent used to say it only had BTC."""
         for coin in ("BTC", "ETH", "BNB", "SOL", "XRP"):
-            assert coin in build_system_prompt("BTCUSDT", None)
+            assert coin in build_system_prompt("BTCUSDT", None, NOW)
 
     def test_system_prompt_describes_the_open_chart(self):
-        assert "ETHUSDT chart open, at $1,574.10." in build_system_prompt("ETHUSDT", 1574.1)
-        assert "ETHUSDT chart open." in build_system_prompt("ETHUSDT", None)
+        assert "ETHUSDT chart open, at $1,574.10." in build_system_prompt("ETHUSDT", 1574.1, NOW)
+        assert "ETHUSDT chart open." in build_system_prompt("ETHUSDT", None, NOW)
+
+    def test_system_prompt_says_what_day_it_is(self):
+        """Without it, news of last month was told as if it had just happened."""
+        prompt = build_system_prompt("BTCUSDT", None, NOW)
+        assert "It is Friday, 25 December 2026, 07:00 UTC." in prompt
 
     def test_the_model_forecast_is_not_a_tool(self):
         """The LSTM does not beat chance, so the agent must not quote it."""
@@ -392,14 +420,17 @@ class TestAnswerRendering:
             {
                 "search_news": {
                     "articles": [
-                        {"n": 1, "title": "Fidelity to Launch a Stablecoin"},
-                        {"n": 2, "title": "Bitcoin holds $84,000"},
+                        {
+                            "n": 1,
+                            "title": "Fidelity to Launch a Stablecoin",
+                            "published_at": "2026-11-24T09:00:00",
+                        },
                     ]
                 }
             },
         )
 
-        assert "Fidelity to Launch a Stablecoin [1]" in text
+        assert "Fidelity to Launch a Stablecoin (2026-11-24) [1]" in text
 
     def test_failed_tool_is_reported_readably(self):
         """No Python reprs in front of the user."""

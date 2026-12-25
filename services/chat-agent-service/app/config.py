@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     mongodb_url: str = "mongodb://localhost:27017"
     mongodb_databases: str = "tradex_sentiment,tradex"
     collected_news_collection: str = "collected_news"
+    # New articles are indexed this often; 0 leaves it to scripts/ingest_news.py.
+    ingest_interval_seconds: int = Field(300, ge=0)
 
     # Qdrant
     # Either a running server (qdrant_url) or an embedded on-disk store

@@ -27,11 +27,13 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 import httpx
 from qdrant_client import QdrantClient
 
+from app import clock
 from app.config import settings
 from app.embeddings import Embedder, build_embedder
 from app.qdrant_store import build_client, search
@@ -39,6 +41,9 @@ from app.sources import clean_text, is_web_link
 from app.traces import AgentTrace, ToolCallRecord
 
 logger = logging.getLogger(__name__)
+
+# How many relevant articles ``sort="newest"`` puts in order of their date.
+NEWEST_OF = 30
 
 # Gemini function-calling declarations. Kept as plain dicts rather than SDK
 # objects so they can be unit-tested and logged without importing the SDK.
@@ -105,6 +110,21 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                     "description": (
                         "Only articles collected for this trading pair. Leave it out "
                         "to search all articles."
+                    ),
+                },
+                "days": {
+                    "type": "integer",
+                    "description": (
+                        "Only articles of the last N days, 1-90. Set it when the user "
+                        "asks about today, this week or another period."
+                    ),
+                },
+                "sort": {
+                    "type": "string",
+                    "enum": ["relevance", "newest"],
+                    "description": (
+                        "'newest' returns the latest of the relevant articles; use it "
+                        "for the latest news. Defaults to 'relevance'."
                     ),
                 },
                 "limit": {
@@ -200,18 +220,24 @@ async def get_sentiment_summary(symbol: str, days: int = 7) -> dict[str, Any]:
 
 
 async def search_news(
-    query: str, symbol: str | None = None, limit: int = 5
+    query: str,
+    symbol: str | None = None,
+    days: int | None = None,
+    sort: str = "relevance",
+    limit: int = 5,
 ) -> dict[str, Any]:
     """Semantic search over the Qdrant ``news_chunks`` collection."""
     limit = max(1, min(int(limit or 5), 10))
     normalised = normalise_symbol(symbol) if symbol else None
+    published_after = None
+    if days:
+        published_after = clock.utc_now() - timedelta(days=max(1, min(int(days), 90)))
 
     try:
-        embedder, client = _retrieval()
+        embedder, client = retrieval()
         if not await asyncio.to_thread(client.collection_exists, settings.qdrant_collection):
             return {
-                "error": f"Collection '{settings.qdrant_collection}' does not exist. "
-                "Run scripts/ingest_news.py first.",
+                "error": "The news have not been indexed yet.",
                 "results": [],
             }
         hits = await asyncio.to_thread(
@@ -219,14 +245,17 @@ async def search_news(
             client,
             settings.qdrant_collection,
             await embedder.embed_query(query),
-            limit=limit,
+            limit=NEWEST_OF if sort == "newest" else limit,
             symbol=normalised,
+            published_after=published_after,
         )
     except Exception as exc:  # noqa: BLE001 - tools must degrade, not raise
         # Type only: Google repeats the API key in some error texts.
         logger.warning("search_news failed: %s", type(exc).__name__)
         return {"error": f"news search unavailable: {type(exc).__name__}", "results": []}
 
+    if sort == "newest":
+        hits = sorted(hits, key=lambda hit: hit["published_at"], reverse=True)[:limit]
     articles = [
         {
             "title": clean_text(hit["title"], 200),
@@ -283,7 +312,7 @@ _embedder: Embedder | None = None
 _qdrant_client: QdrantClient | None = None
 
 
-def _retrieval() -> tuple[Embedder, QdrantClient]:
+def retrieval() -> tuple[Embedder, QdrantClient]:
     """The shared embedder and Qdrant client, created on first use."""
     global _embedder
     if _embedder is None:
@@ -310,7 +339,7 @@ def warmup() -> None:
 
     Loading the local embedding model blocks for seconds, so call it in a thread.
     """
-    _retrieval()
+    retrieval()
 
 
 def reset_clients() -> None:

@@ -138,7 +138,8 @@ class TestLimits:
 
     def test_a_busy_minute_is_answered_without_the_model(self, client, llm, monkeypatch):
         async def news(query, symbol=None, limit=5):
-            return {"results": [{"title": "A Real Headline", "link": "https://x.com/1"}]}
+            article = {"title": "A Real Headline", "link": "https://x.com/1", "published_at": ""}
+            return {"results": [article]}
 
         monkeypatch.setitem(tools.TOOL_REGISTRY, "search_news", news)
         for number in range(7):

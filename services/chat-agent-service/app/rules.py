@@ -113,9 +113,10 @@ def render_rule_based_answer(
     news = results.get("search_news")
     if news and news.get("articles"):
         headlines = "\n".join(
-            f"• {item['title']} [{item['n']}]" for item in news["articles"][:3]
+            f"• {item['title']} ({item['published_at'][:10]}) [{item['n']}]"
+            for item in news["articles"][:3]
         )
-        paragraphs.append(f"💡 Recent coverage:\n{headlines}")
+        paragraphs.append(f"💡 Related news:\n{headlines}")
     elif news and news.get("error"):
         paragraphs.append(f"⚠️ News search unavailable — {_error_message(news)}.")
 

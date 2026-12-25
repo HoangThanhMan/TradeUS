@@ -6,13 +6,14 @@ model loop: tool rounds, memory, streaming order and every way a turn can break.
 """
 
 import asyncio
+from datetime import datetime, timezone
 
 import anyio
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from pymongo.errors import ServerSelectionTimeoutError
 
-from app import tools
+from app import clock, tools
 from app.agent import Agent
 from app.config import settings
 from app.llm import LLMUnavailable
@@ -224,6 +225,16 @@ class TestVerification:
 
         _, events = talk(llm, "How is ETH?", "At what price?")
 
+        assert trace_of(events)["unverified"] == []
+
+    def test_the_current_date_is_known(self, monkeypatch):
+        now = datetime(2026, 12, 25, 7, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(clock, "utc_now", lambda: now)
+        llm = FakeLLM(["No news as of 25 December, 07:00 UTC."])
+
+        [events] = talk(llm, "News?")
+
+        assert "25 December 2026" in llm.requests[0].system
         assert trace_of(events)["unverified"] == []
 
     def test_the_price_on_the_chart_is_known(self):

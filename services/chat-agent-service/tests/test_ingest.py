@@ -16,6 +16,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from app.ingest import (  # noqa: E402
+    embed_and_upsert,
+    normalise_symbol,
+    select_new_or_changed,
+)
 from app.qdrant_store import (  # noqa: E402
     NewsChunk,
     build_client,
@@ -25,11 +30,6 @@ from app.qdrant_store import (  # noqa: E402
     point_id_for,
     search,
     upsert_chunks,
-)
-from scripts.ingest_news import (  # noqa: E402
-    embed_and_upsert,
-    normalise_symbol,
-    select_new_or_changed,
 )
 
 
@@ -187,7 +187,7 @@ class TestCollectionLifecycle:
         finally:
             client.close()
 
-    def test_dimension_mismatch_is_fatal(self, tmp_path):
+    def test_dimension_mismatch_is_refused(self, tmp_path):
         """
         Mixing vector widths in one collection must stop the run.
 
@@ -197,7 +197,7 @@ class TestCollectionLifecycle:
         client = build_client(path=str(tmp_path / "q"))
         try:
             ensure_collection(client, "news_chunks", 4)
-            with pytest.raises(SystemExit, match="384-dim|768-dim|cannot share"):
+            with pytest.raises(ValueError, match="cannot share"):
                 ensure_collection(client, "news_chunks", 768)
         finally:
             client.close()

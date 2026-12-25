@@ -23,11 +23,11 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from app import tools
+from app import clock, tools
 from app.config import settings
 from app.embeddings import Embedder
+from app.ingest import normalise_symbol
 from app.qdrant_store import NewsChunk, build_client, ensure_collection, upsert_chunks
-from scripts.ingest_news import normalise_symbol
 
 HERE = Path(__file__).parent
 FIXTURES_PATH = HERE / "fixtures.json"
@@ -72,8 +72,10 @@ class FrozenWorld:
             dict(tools.TOOL_REGISTRY),
             settings.prediction_service_url,
             settings.sentiment_service_url,
+            clock.utc_now,
         )
         settings.prediction_service_url = settings.sentiment_service_url = url
+        clock.utc_now = lambda: self.now
         for name, tool in tools.TOOL_REGISTRY.items():
             tools.TOOL_REGISTRY[name] = self._recorded(name, tool)
 
@@ -83,7 +85,12 @@ class FrozenWorld:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        registry, settings.prediction_service_url, settings.sentiment_service_url = self._saved
+        (
+            registry,
+            settings.prediction_service_url,
+            settings.sentiment_service_url,
+            clock.utc_now,
+        ) = self._saved
         tools.TOOL_REGISTRY.update(registry)
         tools.reset_clients()
         self._server.shutdown()
