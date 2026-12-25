@@ -115,7 +115,9 @@ are removed, summaries end after 300 characters, only `http(s)` links are
 accepted, and the text reaches the model as a tool result marked as a quote,
 never as part of the instructions. That makes a planted instruction less likely
 to work; it does not make it impossible. What limits the damage is that the three
-tools can only read.
+tools can only read, and that the browser shows the model's text without links and
+images: a planted image address would otherwise send data to a stranger as soon as it
+is displayed.
 
 ### Access and limits
 

@@ -16,20 +16,22 @@ import {
   IconBulb,
 } from '@tabler/icons-react';
 
-import { streamChat, type ChatSource } from '@/src/services/chatStream';
+import {
+  addEvent,
+  streamChat,
+  type ChatAnswer,
+  type ChatEvent,
+} from '@/src/services/chatStream';
 
 const pjs = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['500', '600', '700'],
 });
 
-interface Message {
+interface Message extends ChatAnswer {
   id: string;
   role: 'user' | 'assistant';
-  content: string;
   timestamp: Date;
-  sources?: ChatSource[];
-  notice?: string; // shown below the answer
 }
 
 interface ChatbotPanelProps {
@@ -37,6 +39,9 @@ interface ChatbotPanelProps {
   currentPrice?: number | null;
   onClose: () => void;
 }
+
+// The assistant refuses longer questions.
+const MAX_QUESTION_LENGTH = 4000;
 
 // Only questions the assistant has data for.
 const SUGGESTED_PROMPTS = [
@@ -91,9 +96,9 @@ export function ChatbotPanel({
     if (!question || isLoading) return;
 
     const answer = createMessage('assistant', '');
-    const update = (change: (message: Message) => Partial<Message>) =>
+    const add = (event: ChatEvent) =>
       setMessages((prev) =>
-        prev.map((m) => (m.id === answer.id ? { ...m, ...change(m) } : m)),
+        prev.map((m) => (m.id === answer.id ? addEvent(m, event) : m)),
       );
 
     setMessages((prev) => [...prev, createMessage('user', question), answer]);
@@ -114,17 +119,11 @@ export function ChatbotPanel({
         },
         controller.signal,
       );
-      for await (const { text, sources, notice } of events) {
-        if (text) update((m) => ({ content: m.content + text }));
-        if (sources) update(() => ({ sources }));
-        if (notice) update(() => ({ notice }));
-      }
+      for await (const event of events) add(event);
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error('Chatbot error:', error);
-      update(() => ({
-        notice: 'The assistant is not available. Please try again in a moment.',
-      }));
+      add({ notice: 'The assistant is not available. Please try again in a moment.' });
     } finally {
       if (request.current === controller) setIsLoading(false);
     }
@@ -264,7 +263,13 @@ export function ChatbotPanel({
               ) : (
                 <>
                   <div className="prose prose-sm text-[12px] max-w-none">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {/* The model writes no links; one it was talked into by an
+                        article must not load an image or lead anywhere. */}
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      disallowedElements={['a', 'img']}
+                      unwrapDisallowed
+                    >
                       {message.content}
                     </ReactMarkdown>
                   </div>
@@ -350,6 +355,7 @@ export function ChatbotPanel({
             onChange={(e) => setInput(e.target.value)}
             onKeyPress={handleKeyPress}
             placeholder="Ask me anything..."
+            maxLength={MAX_QUESTION_LENGTH}
             disabled={isLoading}
             className="flex-1 px-3 py-2 text-[11px] text-black placeholder-gray-600 placeholder:text-[11px] border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 focus:border-transparent disabled:bg-gray-100 disabled:cursor-not-allowed"
           />
