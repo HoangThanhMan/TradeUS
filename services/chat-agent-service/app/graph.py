@@ -96,6 +96,7 @@ def build_graph(
         write = get_stream_writer()
         separator = "\n\n" if turn.answer else ""
         draft = ""
+        used_before = turn.trace.usage
 
         def say(text: str) -> None:
             nonlocal separator
@@ -116,6 +117,8 @@ def build_graph(
         try:
             async with asyncio.timeout_at(turn.deadline), aclosing(stream) as events:
                 async for event in events:
+                    # Not only at the end: the user may leave before it.
+                    turn.trace.usage = used_before + event.usage
                     if isinstance(event, Final):
                         final = event
                     elif nothing_read:
@@ -137,7 +140,6 @@ def build_graph(
                 return Command(goto="finish")
             return Command(goto="rules")
 
-        turn.trace.usage += final.usage
         if problems := _compare(draft, state, turn).problems:
             turn.trace.discarded += problems
             if not wants_tools:

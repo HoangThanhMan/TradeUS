@@ -7,16 +7,20 @@ before the agent starts.
 
 import time
 import uuid
+from datetime import datetime, timezone
 
+import mongomock
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app import clock as service_clock
 from app import tools
 from app.agent import Agent
 from app.config import Settings, settings
 from app.limits import Limits
 from app.main import app
+from app.trace_store import TraceStore
 from tests.fakes import JWT_SECRET, FakeLLM, bearer
 
 CONVERSATION = str(uuid.uuid4())
@@ -118,6 +122,12 @@ def test_a_limit_of_zero_is_refused_at_startup():
         Settings(chat_rate_per_minute=0)
 
 
+def test_an_empty_variable_means_not_set(monkeypatch):
+    """docker compose passes ``${LLM_PRICE_INPUT_PER_M:-}`` as an empty string."""
+    monkeypatch.setenv("LLM_PRICE_INPUT_PER_M", "")
+    assert Settings().llm_price_input_per_m is None
+
+
 class TestLimits:
     """5 questions a minute for a user, 7 answers of the model for everybody."""
 
@@ -166,3 +176,38 @@ class TestLimits:
             limits.admit(f"user-{number}")
             clock.now += 1
         assert len(limits._by_user) <= 60
+
+
+class TestDailyLimit:
+    """Each answer in these tests takes 120 tokens."""
+
+    @pytest.fixture
+    def store(self, monkeypatch):
+        now = datetime(2026, 12, 25, 21, 30, tzinfo=timezone.utc)
+        monkeypatch.setattr(service_clock, "utc_now", lambda: now)
+        monkeypatch.setattr(settings, "chat_daily_tokens_per_user", 240)
+        app.state.traces = TraceStore(mongomock.MongoClient().db.agent_traces)
+        yield app.state.traces
+        app.state.traces = None
+
+    def test_a_user_who_spent_it_has_to_wait_until_midnight(self, client, store):
+        llm = FakeLLM(*[["Hello."]] * 5)
+        app.state.agent = Agent(llm, traces=store)
+        for spent in (120, 240):
+            assert ask(client, bearer()).status_code == 200
+            wait_until(lambda spent=spent: store.tokens_today("user-1") == spent)
+
+        response = ask(client, bearer())
+
+        assert response.status_code == 429
+        assert response.headers["Retry-After"] == str(2 * 3600 + 30 * 60)
+        assert len(llm.requests) == 2
+        assert ask(client, bearer("somebody-else")).status_code == 200
+
+
+def wait_until(condition):
+    """Records are written in the background."""
+    deadline = time.monotonic() + 2
+    while not condition():
+        assert time.monotonic() < deadline, "nothing was recorded"
+        time.sleep(0.01)

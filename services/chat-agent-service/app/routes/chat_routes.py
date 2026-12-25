@@ -10,6 +10,7 @@ import logging
 import math
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from datetime import timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app import clock
 from app.agent import Agent
 from app.auth import current_user
 from app.config import settings
@@ -41,20 +43,29 @@ def agent_options(
     body: ChatRequest, request: Request, user_id: Annotated[str, Depends(current_user)]
 ) -> dict[str, Any]:
     """Everything ``Agent.run_turn`` takes besides the message; 429 when it is too often."""
-    limits = request.app.state.limits
+    limits, traces = request.app.state.limits, request.app.state.traces
     if wait := limits.admit(user_id):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Too many questions. Please wait a moment.",
-            headers={"Retry-After": str(math.ceil(wait))},
-        )
+        raise _too_many("Too many questions. Please wait a moment.", wait)
+    if traces and traces.tokens_today(user_id) >= settings.chat_daily_tokens_per_user:
+        now = clock.utc_now()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        raise _too_many("Today's limit is reached.", (midnight - now).total_seconds())
     return {
         "symbol": body.symbol,
         "current_price": body.currentPrice,
         # The user comes from the token, so nobody can open a stranger's conversation.
         "thread_id": f"{user_id}:{body.conversationId}" if body.conversationId else None,
+        "user_id": user_id,
         "use_model": limits.take_model(),
     }
+
+
+def _too_many(detail: str, wait_seconds: float) -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        detail,
+        headers={"Retry-After": str(math.ceil(wait_seconds))},
+    )
 
 
 def get_agent(request: Request) -> Agent:
