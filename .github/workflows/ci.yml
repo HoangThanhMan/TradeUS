@@ -28,6 +28,7 @@ jobs:
           - service: chat-agent-service
             lint: app eval scripts tests
             tests: tests
+            extra: -r requirements-mcp.txt
           - service: sentiment-service
             lint: app/config.py app/ml app/services/gemini_client.py app/services/pending_analysis.py eval scripts training tests/test_gemini_backend.py tests/test_local_backend.py tests/test_sentiment_eval.py
             tests: tests
@@ -51,7 +52,7 @@ jobs:
         # torch is left out to keep the job fast; tests that need it skip themselves.
         run: |
           grep -v '^torch' requirements.txt > "$RUNNER_TEMP/requirements.txt"
-          pip install -r "$RUNNER_TEMP/requirements.txt" -e ../../packages/py-common pytest pytest-asyncio mongomock-motor ruff
+          pip install -r "$RUNNER_TEMP/requirements.txt" ${{ matrix.extra }} -e ../../packages/py-common pytest pytest-asyncio mongomock-motor ruff
 
       - name: Lint
         run: ruff check ${{ matrix.lint }}

@@ -1,0 +1,4 @@
+# Dependencies of app/mcp_server.py. The chat service does not need them.
+-r requirements.txt
+
+mcp==2.4.1

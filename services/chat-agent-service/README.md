@@ -23,6 +23,7 @@ app/
   qdrant_store.py  news_chunks schema, upsert, top-k search
   traces.py        what happened during a turn
   trace_store.py   one MongoDB record per turn, and the daily limit
+  mcp_server.py    the same tools for MCP clients
   health.py        dependency-aware health checks
   routes/          POST /chat (SSE), POST /chat/debug (JSON)
 scripts/
@@ -210,6 +211,36 @@ python -m scripts.search_news  --self-test --backend local --qdrant-path .qdrant
 ```
 
 The client API is identical in both modes, so nothing downstream changes.
+
+## MCP server
+
+`app/mcp_server.py` offers the same three tools to Claude Code, Claude Desktop and
+other MCP clients. The client starts it as a program and talks to it over standard
+input and output, so there is no port and no login: whoever can start it can read
+the same public market data and news. It uses the configuration in `.env`, and
+`prediction-service`, `sentiment-service` and Qdrant have to run for their tools to
+answer.
+
+```bash
+pip install -r requirements-mcp.txt
+claude mcp add tradeus -- .venv/bin/python -m app.mcp_server   # then start `claude` here
+```
+
+Claude Desktop needs the folder in its `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "tradeus": {
+      "command": "sh",
+      "args": ["-c", "cd /path/to/services/chat-agent-service && .venv/bin/python -m app.mcp_server"]
+    }
+  }
+}
+```
+
+The agent itself does not go through MCP: its tools are functions in the same
+process, and a protocol in between would only add a hop.
 
 ## The `news_chunks` collection
 
