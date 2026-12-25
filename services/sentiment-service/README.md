@@ -101,6 +101,8 @@ Keep it to one worker while the scheduler is on: every worker would collect and 
 | `/collect/analyze-pending` | POST | Analyze all pending news |
 | `/collect/status` | GET | Get collection status |
 
+The service itself checks nobody. Through the API gateway, `/collect/*` and the two `POST /sentiments/*` routes are for admins only.
+
 ---
 
 ## Chi tiết API
