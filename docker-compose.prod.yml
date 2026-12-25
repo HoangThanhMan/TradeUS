@@ -144,6 +144,9 @@ services:
       # Biến riêng, không dùng chung GEMINI_MODEL của sentiment-service: chat cần
       # model nhanh để trả lời trước khi proxy web timeout (60s).
       GEMINI_MODEL: ${CHAT_AGENT_GEMINI_MODEL:-gemini-3.5-flash-lite}
+      LLM_PRICE_INPUT_PER_M: ${LLM_PRICE_INPUT_PER_M:-}
+      LLM_PRICE_OUTPUT_PER_M: ${LLM_PRICE_OUTPUT_PER_M:-}
+      CHAT_DAILY_TOKENS_PER_USER: ${CHAT_DAILY_TOKENS_PER_USER:-200000}
       # Đổi model embedding là đổi số chiều vector -> phải ingest lại Qdrant với
       # --recreate, không dùng chung collection cũ được.
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-models/gemini-embedding-001}

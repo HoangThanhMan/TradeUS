@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        env_ignore_empty=True,  # compose passes unset variables as empty strings
     )
 
     # Service info
@@ -37,6 +38,8 @@ class Settings(BaseSettings):
     # together. More than that are answered by rules.
     chat_rate_per_minute: int = Field(5, ge=1)
     chat_global_per_minute: int = Field(7, ge=1)
+    # Model tokens one user may use a day, counted from midnight UTC.
+    chat_daily_tokens_per_user: int = Field(200_000, ge=1)
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -90,6 +93,12 @@ class Settings(BaseSettings):
     # Conversations are deleted this long after their last message.
     memory_database: str = "tradeus_chat"
     memory_ttl_days: int = 7
+
+    # Records of the turns: counts and times, no text (scripts/trace_report.py).
+    trace_ttl_days: int = Field(30, ge=1)
+    # US dollars per million tokens. Without both, the cost stays unknown.
+    llm_price_input_per_m: float | None = None
+    llm_price_output_per_m: float | None = None
 
     # CORS
     cors_origins: str = "*"

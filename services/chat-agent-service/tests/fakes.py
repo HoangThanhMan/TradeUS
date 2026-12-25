@@ -13,6 +13,7 @@ from app.llm import Final, TextDelta, ToolUse, Usage
 from eval.world import FrozenWorld
 
 USAGE = Usage(prompt=100, output=20, thoughts=0, cached=0)
+USAGE_SO_FAR = Usage(prompt=100, output=1)  # after a piece of the answer
 JWT_SECRET = "a-test-secret-of-at-least-32-bytes"
 
 
@@ -76,7 +77,7 @@ class FakeLLM:
                     raise step
                 elif isinstance(step, str):
                     parts.append(types.Part(text=step))
-                    yield TextDelta(step)
+                    yield TextDelta(step, USAGE_SO_FAR)
                 else:
                     parts.append(step)
         except (asyncio.CancelledError, GeneratorExit):

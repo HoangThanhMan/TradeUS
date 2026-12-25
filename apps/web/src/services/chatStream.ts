@@ -24,6 +24,19 @@ export interface ChatEvent {
   sources?: ChatSource[];
 }
 
+// The limit per minute asks for less than a minute of patience. A longer wait comes
+// from the daily limit.
+function tooManyNotice(seconds: number): string {
+  if (seconds <= 60) {
+    return `That was too fast. Please ask again in ${seconds} seconds.`;
+  }
+  const time = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `You have reached today's limit. Please come back after ${time}.`;
+}
+
 export async function* streamChat(
   request: ChatRequest,
   signal: AbortSignal,
@@ -50,8 +63,7 @@ export async function* streamChat(
     response = await send();
   }
   if (response.status === 429) {
-    const seconds = response.headers.get('Retry-After');
-    yield { notice: `That was too fast. Please ask again in ${seconds} seconds.` };
+    yield { notice: tooManyNotice(Number(response.headers.get('Retry-After'))) };
     return;
   }
   if (!response.ok || !response.body) {

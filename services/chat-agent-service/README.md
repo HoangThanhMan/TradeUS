@@ -21,11 +21,14 @@ app/
   ingest.py        MongoDB collected_news -> embeddings -> Qdrant, every 5 minutes
   embeddings.py    Gemini and local embedding providers
   qdrant_store.py  news_chunks schema, upsert, top-k search
+  traces.py        what happened during a turn
+  trace_store.py   one MongoDB record per turn, and the daily limit
   health.py        dependency-aware health checks
   routes/          POST /chat (SSE), POST /chat/debug (JSON)
 scripts/
   ingest_news.py   the same indexing by hand, or a rebuild
   search_news.py   manual top-k query
+  trace_report.py  speed, cost and failures of the recorded turns
 eval/              questions, search queries, frozen data, scoring rules, results
 ```
 
@@ -121,10 +124,12 @@ somebody else is another conversation.
 |---|---|---|
 | `CHAT_RATE_PER_MINUTE`, per user | 5 | `429` with `Retry-After` |
 | `CHAT_GLOBAL_PER_MINUTE`, everybody together | 7 | An answer from the rules and a notice |
+| `CHAT_DAILY_TOKENS_PER_USER`, from midnight UTC | 200,000 | `429` with `Retry-After` |
 
 The second limit exists because the free tier allows 15 model calls a minute and
-an answer needs about two. Both are counted in the memory of the process, which
-fits one replica; a second one would allow twice as much.
+an answer needs about two. The limits per minute are counted in the memory of the
+process, which fits one replica; a second one would allow twice as much. The daily
+limit is counted in the traces, so it survives a restart.
 
 `POST /chat/debug` returns the answer and its trace as JSON. It does not exist
 when `ENVIRONMENT=production`.
@@ -143,11 +148,33 @@ down, every question stands alone.
 | Gemini is overloaded (5xx) | Up to three attempts, then the rules |
 | Quota used up, timeout or empty answer before the first word | An answer from the rules, which says no model wrote it |
 | The model stops in the middle of an answer | The text so far and a notice; the turn is not remembered |
+| The model states figures without having looked anything up | Not those: it has to call a tool and answer again |
 | The answer has a figure or a source that is not in the data | The answer and a notice that names it |
 | The browser disconnects | The model call is cancelled; the turn is not remembered |
+| MongoDB is down | An answer about four seconds later than usual, with a notice that nothing is remembered; no trace, no daily limit |
 
 `AGENT_BACKEND=rules` always uses the rules: tools picked by keyword and a fixed
 text around their results.
+
+### Traces, tokens and cost
+
+Every turn leaves one record in `agent_traces` (`MEMORY_DATABASE`, 30 days): model,
+version of the prompt, tools with duration and failure, tokens, cost, time to the
+first word and to the last, how the turn ended, and how many figures or sources
+were not in the data, counted apart for the answer and for a discarded draft. It is
+written in the background, also when the browser has left. It never holds the
+question, the answer, a tool argument or the user, only a keyed hash of the user id.
+
+```bash
+python -m scripts.trace_report --days 7
+```
+
+The report shows p50 and p95 of both times, the cost per turn, how often the rules
+had to answer, how often the model invented figures, and the failure rate of each
+tool. The cost needs
+`LLM_PRICE_INPUT_PER_M` and `LLM_PRICE_OUTPUT_PER_M`; without them it stays
+unknown. Gemini reports tokens with every piece of text, so a turn that ends early
+counts too; only a call that ends before its first word is recorded without any.
 
 ### Why LangGraph, and why no LangChain code
 

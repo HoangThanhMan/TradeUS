@@ -60,6 +60,7 @@ class TextDelta:
     """A piece of the answer, as soon as it exists."""
 
     text: str
+    usage: Usage = Usage()  # of this call so far
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,7 @@ class GeminiClient:
                 for part in (content and content.parts) or []:
                     _append(parts, part)
                     if part.text and not part.thought:
-                        yield TextDelta(part.text)
+                        yield TextDelta(part.text, usage)
         except errors.APIError as exc:
             raise LLMUnavailable(_reason(exc)) from None
         except httpx.HTTPError as exc:

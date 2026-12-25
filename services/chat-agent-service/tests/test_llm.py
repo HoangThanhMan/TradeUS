@@ -103,6 +103,23 @@ class TestStream:
         assert events[:2] == [TextDelta("Bitcoin "), TextDelta("is up.")]
         assert [part.text for part in events[2].content.parts] == ["Bitcoin is up."]
 
+    def test_every_piece_knows_the_tokens_so_far(self, gemini):
+        """The user may leave before the end, and the tokens are spent anyway."""
+        gemini.responses = [
+            reply(
+                chunk({"text": "Up "}, usage={"promptTokenCount": 50, "candidatesTokenCount": 1}),
+                chunk({"text": "5%."}, usage={"promptTokenCount": 50, "candidatesTokenCount": 4}),
+            )
+        ]
+
+        events, _ = gemini.ask()
+
+        assert [event.usage for event in events] == [
+            Usage(prompt=50, output=1),
+            Usage(prompt=50, output=4),
+            Usage(prompt=50, output=4),
+        ]
+
     def test_a_signature_keeps_its_own_part(self, gemini):
         """Gemini rejects a history whose signatures were merged away."""
         gemini.responses = [

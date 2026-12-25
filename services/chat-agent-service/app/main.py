@@ -26,6 +26,8 @@ from app.limits import Limits
 from app.llm import GeminiClient
 from app.routes.chat_routes import router as chat_router
 from app.tools import TOOL_DECLARATIONS, reset_clients, warmup
+from app.trace_store import COLLECTION as TRACES
+from app.trace_store import TraceStore
 
 
 def setup_logging() -> None:
@@ -62,6 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.warning(f"News search is not available yet: {e}")
 
     mongo = MongoClient(settings.mongodb_url, serverSelectionTimeoutMS=2000)
+    app.state.traces = TraceStore(mongo[settings.memory_database][TRACES])
     app.state.agent = Agent(
         build_llm(),
         lambda: MongoDBSaver(
@@ -69,6 +72,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             db_name=settings.memory_database,
             ttl=settings.memory_ttl_days * 24 * 3600,
         ),
+        app.state.traces,
     )
 
     interval = settings.ingest_interval_seconds
@@ -126,6 +130,7 @@ def create_app() -> FastAPI:
     )
 
     app.state.limits = Limits(settings.chat_rate_per_minute, settings.chat_global_per_minute)
+    app.state.traces = None  # connected at startup
     app.include_router(health_router)
     app.include_router(chat_router)
 
