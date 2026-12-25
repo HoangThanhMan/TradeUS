@@ -1,0 +1,130 @@
+"""Stand-ins for the language model and the data, shared by the tests."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+from google.genai import types
+
+from app.llm import Final, TextDelta, Usage
+from eval.world import FrozenWorld
+
+USAGE = Usage(prompt=100, output=20, thoughts=0, cached=0)
+
+
+@dataclass
+class Request:
+    """What the agent asked the model."""
+
+    contents: list[types.Content]
+    system: str
+    allow_tools: bool
+
+
+def call(name: str, **arguments: Any) -> types.Part:
+    """A tool call, with the signature Gemini expects to get back."""
+    return types.Part(
+        function_call=types.FunctionCall(id=f"id-{name}", name=name, args=arguments),
+        thought_signature=b"signature",
+    )
+
+
+class FakeLLM:
+    """
+    Plays one scripted reply per request.
+
+    A reply is a list of steps: a string is streamed as text, a ``call(...)`` asks
+    for a tool, an event pauses the stream until it is set, and an exception is
+    raised.
+    """
+
+    def __init__(self, *replies: list[Any]) -> None:
+        self.replies = list(replies)
+        self.requests: list[Request] = []
+        self.cancelled = False
+
+    async def stream(
+        self, contents: list[types.Content], *, system: str, allow_tools: bool
+    ) -> AsyncIterator[TextDelta | Final]:
+        """Same interface as ``GeminiClient.stream``."""
+        self.requests.append(Request(list(contents), system, allow_tools))
+        parts: list[types.Part] = []
+        try:
+            for step in self.replies.pop(0):
+                if isinstance(step, asyncio.Event):
+                    await step.wait()
+                elif isinstance(step, Exception):
+                    raise step
+                elif isinstance(step, str):
+                    parts.append(types.Part(text=step))
+                    yield TextDelta(step)
+                else:
+                    parts.append(step)
+        except (asyncio.CancelledError, GeneratorExit):
+            self.cancelled = True
+            raise
+        yield Final(types.Content(role="model", parts=parts), USAGE)
+
+
+FIXTURES = {
+    "now": "2026-12-25T07:00:00Z",
+    "market": {
+        "BTCUSDT": {
+            "symbol": "BTCUSDT",
+            "interval": "1h",
+            "as_of": "2026-12-25T07:00:00Z",
+            "last_close": 49372.12,
+            "change_24h_pct": 4.6645,
+            "high_24h": 49964.84,
+            "low_24h": 47546.5,
+            "rsi_14": 67.57,
+            "volatility_24h_pct": 0.5915,
+            "candles": 199,
+        }
+    },
+    "articles": [
+        {
+            "title": "Solana upgrade ships",
+            "content": "The upgrade is live.",
+            "link": "https://example.com/new",
+            "source": "yahoo",
+            "published_at": "2026-12-24T10:00:00",
+            "feed_symbol": "SOL-USD",
+            "analysis": {"symbol": "SOLUSDT", "sentiment": 0.6},
+        },
+        {
+            "title": "Solana outage",
+            "content": "The network stopped.",
+            "link": "https://example.com/old",
+            "source": "yahoo",
+            "published_at": "2026-11-23T10:00:00",
+            "feed_symbol": "SOL-USD",
+            "analysis": {"symbol": "SOLUSDT", "sentiment": -0.2},
+        },
+        {
+            "title": "Bitcoin falls",
+            "content": "Bitcoin fell.",
+            "link": "https://example.com/btc",
+            "source": "yahoo",
+            "published_at": "2026-12-24T10:00:00",
+            "feed_symbol": "BTC-USD",
+            "analysis": None,
+        },
+    ],
+}
+VECTORS = [[1.0, 0.0, 0.0], [0.9, 0.1, 0.0], [0.0, 0.0, 1.0]]
+
+
+class StubEmbedder:
+    """Every query points at the first article."""
+
+    name = "stub"
+
+    async def embed_query(self, text: str) -> list[float]:
+        return [1.0, 0.0, 0.0]
+
+
+def tiny_world() -> FrozenWorld:
+    """One pair and three articles behind the real tools."""
+    return FrozenWorld(FIXTURES, VECTORS, StubEmbedder())

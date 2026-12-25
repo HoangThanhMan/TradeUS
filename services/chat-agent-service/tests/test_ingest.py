@@ -7,6 +7,7 @@ embedded mode and a stub embedder, so it exercises the real collection schema,
 upsert and query code without needing Docker or an API key.
 """
 
+import asyncio
 import os
 import sys
 from datetime import datetime
@@ -26,6 +27,7 @@ from app.qdrant_store import (  # noqa: E402
     upsert_chunks,
 )
 from scripts.ingest_news import (  # noqa: E402
+    embed_and_upsert,
     normalise_symbol,
     select_new_or_changed,
 )
@@ -40,7 +42,6 @@ class StubEmbedder:
     """
 
     name = "stub"
-    dimension = 4
 
     KEYWORDS = [
         ["etf", "inflow", "institutional"],
@@ -59,11 +60,11 @@ class StubEmbedder:
         norm = sum(value * value for value in raw) ** 0.5
         return [value / norm for value in raw]
 
-    def embed_documents(self, texts):
+    async def embed_documents(self, texts):
         """Embed a batch of documents."""
         return [self._vector(text) for text in texts]
 
-    def embed_query(self, text):
+    async def embed_query(self, text):
         """Embed a query."""
         return self._vector(text)
 
@@ -220,7 +221,7 @@ class TestIngestAndSearch:
         """An embedded Qdrant seeded with a handful of articles."""
         embedder = StubEmbedder()
         client = build_client(path=str(tmp_path / "q"))
-        ensure_collection(client, "news_chunks", embedder.dimension)
+        ensure_collection(client, "news_chunks", 4)
 
         chunks = [
             make_chunk("https://x.com/1", "Spot ETF inflows hit record",
@@ -233,7 +234,9 @@ class TestIngestAndSearch:
                        "Dogecoin volume spikes", "SOLUSDT"),
         ]
         texts = [chunk.embedding_text() for chunk in chunks]
-        upsert_chunks(client, "news_chunks", chunks, embedder.embed_documents(texts))
+        upsert_chunks(
+            client, "news_chunks", chunks, asyncio.run(embedder.embed_documents(texts))
+        )
 
         yield client, embedder
         client.close()
@@ -243,7 +246,7 @@ class TestIngestAndSearch:
         client, embedder = store
 
         results = search(
-            client, "news_chunks", embedder.embed_query("stablecoin launch"), limit=1
+            client, "news_chunks", asyncio.run(embedder.embed_query("stablecoin launch")), limit=1
         )
 
         assert results[0]["title"] == "Fidelity to launch a stablecoin"
@@ -253,7 +256,7 @@ class TestIngestAndSearch:
         client, embedder = store
 
         hit = search(
-            client, "news_chunks", embedder.embed_query("ETF inflows"), limit=1
+            client, "news_chunks", asyncio.run(embedder.embed_query("ETF inflows")), limit=1
         )[0]
 
         for field in ("symbol", "title", "link", "published_at", "content", "source"):
@@ -266,7 +269,7 @@ class TestIngestAndSearch:
         results = search(
             client,
             "news_chunks",
-            embedder.embed_query("crypto news"),
+            asyncio.run(embedder.embed_query("crypto news")),
             limit=10,
             symbol="ETHUSDT",
         )
@@ -285,7 +288,7 @@ class TestIngestAndSearch:
             client,
             "news_chunks",
             [chunk],
-            embedder.embed_documents([chunk.embedding_text()]),
+            asyncio.run(embedder.embed_documents([chunk.embedding_text()])),
         )
 
         assert client.count("news_chunks").count == before
@@ -306,13 +309,13 @@ class TestIngestAndSearch:
             client,
             "news_chunks",
             [recent],
-            embedder.embed_documents([recent.embedding_text()]),
+            asyncio.run(embedder.embed_documents([recent.embedding_text()])),
         )
 
         results = search(
             client,
             "news_chunks",
-            embedder.embed_query("etf inflow institutional"),
+            asyncio.run(embedder.embed_query("etf inflow institutional")),
             limit=10,
             published_after=datetime(2026, 3, 1),
         )
@@ -327,3 +330,44 @@ class TestIngestAndSearch:
 
         assert len(fingerprints) == 4
         assert point_id_for("https://x.com/1") in fingerprints
+
+
+class TestEmbedAndUpsert:
+    """Batches are written one by one, and a rebuild never leaves an empty index."""
+
+    @pytest.fixture
+    def client(self, tmp_path):
+        """An embedded Qdrant with nothing in it."""
+        client = build_client(path=str(tmp_path / "q"))
+        yield client
+        client.close()
+
+    def ingest(self, client, chunks, embedder=None, **options):
+        """Run the pipeline in batches of two."""
+        return asyncio.run(
+            embed_and_upsert(
+                client, embedder or StubEmbedder(), "news_chunks", chunks, 2, 2000, **options
+            )
+        )
+
+    def test_the_first_batch_creates_the_collection(self, client):
+        """The vector width comes from the embedder's own output."""
+        chunks = [make_chunk(f"https://x.com/{n}", f"ETF story {n}") for n in range(3)]
+
+        assert self.ingest(client, chunks) == 3
+        assert client.count("news_chunks").count == 3
+
+    def test_a_failed_rebuild_keeps_the_old_index(self, client):
+        """An empty quota must not cost the articles that were searchable before."""
+
+        class NoQuota(StubEmbedder):
+            async def embed_documents(self, texts):
+                raise RuntimeError("HTTP 429")
+
+        chunk = make_chunk("https://x.com/1", "ETF story")
+        self.ingest(client, [chunk])
+
+        with pytest.raises(RuntimeError):
+            self.ingest(client, [chunk], NoQuota(), recreate=True)
+
+        assert client.count("news_chunks").count == 1

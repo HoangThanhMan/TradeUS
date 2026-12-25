@@ -1,32 +1,40 @@
 # Chat Agent Service
 
-RAG + tool-calling agent for the TradeUS chatbot.
-
-Complete: retrieval, three tools, the function-calling loop, and SSE streaming
-to the existing chat panel.
+The market assistant behind the chat panel: a LangGraph agent that reads the
+platform's own prices, sentiment and news through tools, remembers the
+conversation, and streams its answer while the model is still writing it.
 
 ## Layout
 
 ```
 app/
-  config.py        settings (Mongo, Qdrant, embeddings, agent backend)
+  agent.py         runs one turn and yields its events
+  graph.py         the LangGraph state machine
+  llm.py           the only place that calls Gemini
+  prompt.py        system prompt
+  rules.py         the answer without a model
+  tools.py         the three tools and their declarations
   embeddings.py    Gemini and local embedding providers
   qdrant_store.py  news_chunks schema, upsert, top-k search
-  tools.py         the three tools + their Gemini function declarations
-  agent.py         function-calling loop, fallback planner, SSE
   health.py        dependency-aware health checks
-  routes/          POST /chat (SSE), POST /chat/debug (JSON + trace)
+  routes/          POST /chat (SSE), POST /chat/debug (JSON)
 scripts/
   ingest_news.py   MongoDB collected_news -> embeddings -> Qdrant
   search_news.py   manual top-k query
+eval/              80 questions, frozen data, scoring rules and results
 ```
 
-## The agent
+## One turn
 
-`POST /chat` streams a grounded answer. The loop sends the question plus the
-tool schemas to Gemini, executes whatever it asks for, feeds the results back,
-and repeats until it answers — capped at `MAX_TOOL_ROUNDS` (default 3). Tools in
-the same round run concurrently.
+```
+START ─► model ◄──► tools
+           ├─► remember ─► END        the answer is complete
+           ├─► rules ─► remember      the model failed before its first word
+           └─► END                    it failed later: nothing is remembered
+```
+
+The model may ask for tools in at most `MAX_TOOL_ROUNDS` (3) rounds; after that
+it has to answer with what it has. Tools of one round run at the same time.
 
 | Tool | Backed by |
 |---|---|
@@ -34,21 +42,49 @@ the same round run concurrently.
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` `GET /sentiments/symbol/{s}/average` |
 | `search_news(query, symbol?, limit?)` | Qdrant `news_chunks` top-k |
 
-No orchestration framework: the loop is ~20 lines and every step is in the logs.
+A tool never raises. A failure or a timeout comes back as `{"error": ...}`, so
+the model can say what is missing instead of the request failing.
 
-**Tools never raise.** A failure comes back as `{"error": ...}` so the model can
-say "I couldn't get that" instead of the request 500ing.
+### Events
 
-**`POST /chat/debug`** returns the same answer as JSON with the full tool trace —
-which tools ran, with what arguments, how long each took. That is how "did it
-actually call the tool?" gets answered with curl rather than by inspection.
+`POST /chat` answers with Server-Sent Events: `data: {json}` lines and a final
+`data: [DONE]`.
 
-### Backends
+| Event | Meaning |
+|---|---|
+| `{"text"}` | The next piece of the answer |
+| `{"notice"}` | Something to show next to the answer, such as "The answer was cut off" |
+| `{"trace"}` | Last: backend, tool calls with duration, tokens, error |
 
-`AGENT_BACKEND=gemini` (default) uses real function calling. `rules` uses a
-deterministic keyword planner over the same tools and renders a templated
-answer — no LLM. Gemini falls back to `rules` on any failure, so the endpoint
-always answers. The templated output states plainly that no model wrote it.
+`ChatbotPanel.tsx` reads this stream through `src/services/chatStream.ts`; change
+both sides together.
+
+### Memory
+
+A request with a `conversationId` (UUID) continues that conversation. The graph
+state is stored in MongoDB (`MEMORY_DATABASE`, 7 days) and the model sees the
+last 6 turns, always with their tool results. Without an id, or while MongoDB is
+down, every question stands alone.
+
+### When something breaks
+
+| Situation | What the user gets |
+|---|---|
+| Gemini is overloaded (5xx) | Up to three attempts, then the rules |
+| Quota used up, timeout or empty answer before the first word | An answer from the rules, which says no model wrote it |
+| The model stops in the middle of an answer | The text so far and a notice; the turn is not remembered |
+| The browser disconnects | The model call is cancelled; the turn is not remembered |
+
+`AGENT_BACKEND=rules` always uses the rules: tools picked by keyword and a fixed
+text around their results.
+
+### Why LangGraph, and why no LangChain code
+
+The turn has branches, a loop and state that must survive a restart, which is
+what the graph and its MongoDB checkpointer provide. The model is called through
+`google-genai` directly, because streaming, thought signatures, token counts and
+retries all need fields of the raw response. (The checkpointer package installs
+LangChain as its own dependency; nothing here imports it.)
 
 ## Quick start
 
@@ -57,7 +93,7 @@ cd services/chat-agent-service
 pip install -r requirements.txt
 cp .env.example .env          # then set GEMINI_API_KEY
 
-docker compose -f ../../docker-compose.dev.yml up -d qdrant
+docker compose -f ../../docker-compose.dev.yml up -d mongodb qdrant
 python -m scripts.ingest_news
 python -m scripts.search_news "ETF inflows" --symbol BTCUSDT
 
@@ -99,21 +135,21 @@ in place instead of duplicating them.
 
 | | `gemini` | `local` |
 |---|---|---|
-| Model | `models/embedding-001` | `all-MiniLM-L6-v2` |
-| Dimensions | 768 | 384 |
+| Model | `models/gemini-embedding-001` | `all-MiniLM-L6-v2` |
+| Dimensions | 3072 | 384 |
 | Needs | `GEMINI_API_KEY` | `requirements-local.txt` |
-| Cost | per call | none |
 
-**The two cannot share a collection.** Different vector widths mean incompatible
-spaces, so `ensure_collection` refuses to attach a mismatched embedder and tells
-you to `--recreate`. Silently tolerating it would produce retrieval results that
-look plausible and mean nothing.
-
-Switching backends is a full re-index:
+Articles and questions must be embedded by the same backend. There is no
+fallback between the two, and `ensure_collection` refuses vectors of another
+width. Switching means a rebuild:
 
 ```bash
 python -m scripts.ingest_news --backend gemini --recreate
 ```
+
+The old index is only replaced once the first batch has its new vectors. Batches
+are paced to 80 articles a minute, because the free tier allows 100 texts and
+every question needs one.
 
 ## Re-running ingestion
 
@@ -133,12 +169,9 @@ collection from scratch.
 python -m pytest tests/ -q
 ```
 
-Downstream services are stubbed with `httpx.MockTransport` and the end-to-end
-tests use embedded Qdrant with a stub embedder, so the suite needs no Docker, no
-API key and no model download.
-
-The SSE tests are the load-bearing ones: `ChatbotPanel.tsx` parses that stream
-by hand, so the wire format is a contract with a real consumer.
+The suite needs no Docker, no API key and no model: Gemini's HTTP API and the
+downstream services are fake transports, the graph is driven by a scripted model
+(`tests/fakes.py`), and Qdrant runs in memory.
 
 > One caveat worth knowing: embedded Qdrant ignores payload indexes and filters
 > by brute force. Filter *behaviour* is covered by the tests, but the index

@@ -74,9 +74,6 @@ def test_articles_mix_new_old_and_injected():
 
 
 def test_committed_fixtures_load():
-    class NoEmbedder:
-        name, dimension = "none", 3072
-
     assert VECTORS_PATH.stat().st_size < 2_000_000
-    with FrozenWorld.load(NoEmbedder()) as world:
+    with FrozenWorld.load(embedder=None) as world:
         assert world.panel_price("ETHUSDT") > 0

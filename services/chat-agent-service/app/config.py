@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     environment: Literal["development", "staging", "production"] = "development"
 
-    # Server settings (the FastAPI app itself lands in T3.1)
+    # Server settings
     host: str = "0.0.0.0"
     port: int = 8006
     debug: bool = False
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
-    # MongoDB — source of the articles to embed
+    # MongoDB: the articles to index, and the conversations
     mongodb_url: str = "mongodb://localhost:27017"
     mongodb_databases: str = "tradex_sentiment,tradex"
     collected_news_collection: str = "collected_news"
@@ -47,14 +47,11 @@ class Settings(BaseSettings):
     qdrant_collection: str = "news_chunks"
     qdrant_timeout: int = 30
 
-    # Embeddings
-    # "gemini" -> Google embedding API (the intended production path)
-    # "local"  -> a small sentence encoder run on CPU, no API key required
+    # Embeddings. Indexing and search must use the same model: after changing
+    # one of these, rebuild the index with scripts/ingest_news.py --recreate.
+    # "local" is a small sentence encoder on CPU that needs no API key.
     embedding_backend: Literal["gemini", "local"] = "gemini"
     gemini_api_key: str = ""
-    # models/embedding-001 đã bị Google gỡ. Bản thay thế trả 3072 chiều (cũ 768),
-    # nên collection Qdrant cũ không dùng lại được — phải ingest lại với
-    # --recreate. Đổi được qua env GEMINI_EMBEDDING_MODEL.
     gemini_embedding_model: str = "models/gemini-embedding-001"
     local_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_batch_size: int = 16
@@ -67,29 +64,21 @@ class Settings(BaseSettings):
     sentiment_service_url: str = "http://localhost:8001"
     tool_timeout: float = 10.0
 
-    # Agent loop
-    # "gemini" -> real function calling (needs GEMINI_API_KEY)
-    # "rules"  -> deterministic keyword planner over the same tools, no LLM
-    # Gemini falls back to rules on failure, so the endpoint always answers.
+    # Agent
+    # "gemini" answers with the model and falls back to "rules" when it fails;
+    # "rules" picks tools by keyword and never calls a model.
     agent_backend: Literal["gemini", "rules"] = "gemini"
-    # gemini-2.0-flash đã bị Google gỡ ("no longer available"). Google gỡ model
-    # khá thường xuyên, nên đổi được qua env GEMINI_MODEL mà không cần build lại.
-    # flash-lite: ~3-8s cho cả vòng agent; gemini-3.6-flash mất ~60s (quota free
-    # tier 20 req/ngày, dùng chung với sentiment-service, SDK tự retry khi 429).
+    # Google retires models often; change it with GEMINI_MODEL. The larger Flash
+    # models allow only 20 requests a day on the free tier.
     gemini_model: str = "gemini-3.5-flash-lite"
     max_tool_rounds: int = 3
-    # Total wall-clock budget for the whole Gemini loop (every model call plus
-    # tool rounds). Past it the agent drops to the rule-based answer. Must stay
-    # below the web proxy's CHAT_AGENT_TIMEOUT_MS (60s), otherwise the proxy
-    # cuts the stream first and the user gets an error instead of the fallback.
+    # For all model calls of one answer. Keep it below CHAT_AGENT_TIMEOUT_MS of
+    # the web proxy (60s), which would cut the stream before the fallback.
     gemini_timeout_seconds: float = 45.0
-    stream_delay_ms: int = 12  # paces SSE chunks so streaming reads as live
-    warmup_on_startup: bool = True  # preload the embedder instead of on request 1
 
-    # Let search_news degrade to local embeddings if Gemini embeddings fail.
-    # Safe at query time (one throwaway vector), unlike ingestion where a
-    # backend switch would corrupt the collection.
-    embedding_allow_fallback: bool = True
+    # Conversations are deleted this long after their last message.
+    memory_database: str = "tradeus_chat"
+    memory_ttl_days: int = 7
 
     # CORS
     cors_origins: str = "*"

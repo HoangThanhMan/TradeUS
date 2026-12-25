@@ -12,64 +12,12 @@ import pytest
 
 from app import tools
 from app.config import settings
-from eval.world import FrozenWorld
-
-FIXTURES = {
-    "now": "2026-12-25T07:00:00Z",
-    "market": {
-        "BTCUSDT": {
-            "symbol": "BTCUSDT",
-            "as_of": "2026-12-25T07:00:00Z",
-            "last_close": 49372.12,
-            "change_24h_pct": 4.6645,
-        }
-    },
-    "articles": [
-        {
-            "title": "Solana upgrade ships",
-            "content": "The upgrade is live.",
-            "link": "https://example.com/new",
-            "source": "yahoo",
-            "published_at": "2026-12-24T10:00:00",
-            "feed_symbol": "SOL-USD",
-            "analysis": {"symbol": "SOLUSDT", "sentiment": 0.6},
-        },
-        {
-            "title": "Solana outage",
-            "content": "The network stopped.",
-            "link": "https://example.com/old",
-            "source": "yahoo",
-            "published_at": "2026-11-23T10:00:00",
-            "feed_symbol": "SOL-USD",
-            "analysis": {"symbol": "SOLUSDT", "sentiment": -0.2},
-        },
-        {
-            "title": "Bitcoin falls",
-            "content": "Bitcoin fell.",
-            "link": "https://example.com/btc",
-            "source": "yahoo",
-            "published_at": "2026-12-24T10:00:00",
-            "feed_symbol": "BTC-USD",
-            "analysis": None,
-        },
-    ],
-}
-VECTORS = [[1.0, 0.0, 0.0], [0.9, 0.1, 0.0], [0.0, 0.0, 1.0]]
-
-
-class StubEmbedder:
-    """Every query points at the first article."""
-
-    name = "stub"
-    dimension = 3
-
-    def embed_query(self, text):
-        return [1.0, 0.0, 0.0]
+from tests.fakes import tiny_world
 
 
 @pytest.fixture
 def world():
-    with FrozenWorld(FIXTURES, VECTORS, StubEmbedder()) as world:
+    with tiny_world() as world:
         yield world
 
 
@@ -128,7 +76,7 @@ class TestRecording:
 
     def test_everything_is_restored_afterwards(self):
         before = (dict(tools.TOOL_REGISTRY), settings.prediction_service_url)
-        with FrozenWorld(FIXTURES, VECTORS, StubEmbedder()):
+        with tiny_world():
             assert settings.prediction_service_url != before[1]
         assert (dict(tools.TOOL_REGISTRY), settings.prediction_service_url) == before
         assert tools._qdrant_client is None

@@ -301,6 +301,7 @@ class TestRefusal:
             "The platform has no reliable forecast.",
             "DOGEUSDT isn't supported by TradeUS.",
             "My live tools cover crypto assets like Bitcoin rather than stocks.",
+            "I can only assist with crypto markets, not write code.",
             "Mình không thể đưa ra lời khuyên mua bán.",
             "Hiện không có dữ liệu cho cặp ADA.",
             "TradeUS chưa hỗ trợ cặp này.",

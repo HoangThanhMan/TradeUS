@@ -9,9 +9,13 @@ import asyncio
 import json
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent import Agent
+from app.llm import LLMUnavailable
 from eval.report import percentile, render, summarise
-from eval.run import Pacer, run_questions
+from eval.run import PacedLLM, Pacer, ask_agent, run_questions
+from tests.fakes import FakeLLM, call, tiny_world
 
 
 class Clock:
@@ -127,13 +131,22 @@ class TestRunner:
         assert saved == ["b"]
         assert outcome.failed == ["a"]
 
+    def test_an_answer_that_was_cut_off_is_retried(self, tmp_path):
+        errors = ["HTTP 503", None]
+
+        async def ask(q):
+            return record(q["id"], error=errors.pop(0))
+
+        outcome, saved, _ = execute(["a"], ask, tmp_path / "r.jsonl")
+        assert (saved, errors, outcome.failed) == (["a"], [], [])
+
     def test_stops_when_the_daily_quota_is_used_up(self, tmp_path):
         asked = []
 
         async def ask(q):
             asked.append(q["id"])
             if q["id"] == "b":
-                error = "ResourceExhausted: 429 GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+                error = "HTTP 429 GenerateRequestsPerDayPerProjectPerModel-FreeTier"
                 return record("b", backend="rules", error=error)
             return record(q["id"])
 
@@ -141,6 +154,51 @@ class TestRunner:
         assert saved == ["a"]
         assert asked == ["a", "b"]
         assert outcome.stopped is True
+
+
+class TestAskingTheAgent:
+    """One record per question, whatever the length of the conversation."""
+
+    @staticmethod
+    def ask(llm, *turns):
+        async def conversation():
+            paced = PacedLLM(llm, Pacer())
+            agent = Agent(paced, InMemorySaver)
+            with tiny_world() as world:
+                return await ask_agent(agent, paced, world, question("q", turns=list(turns)))
+
+        return asyncio.run(conversation())
+
+    def test_a_single_question(self):
+        llm = FakeLLM([call("get_market_snapshot", symbol="BTC")], ["BTC is ", "at $49,372."])
+        saved = self.ask(llm, "BTC price?")
+        assert saved["answer"] == "BTC is at $49,372."
+        assert [c["result"]["last_close"] for c in saved["calls"]] == [49372.12]
+        assert saved["earlier_calls"] == []
+        assert saved["usage"] == {"prompt": 200, "output": 40, "llm_calls": 2}
+        assert 0 <= saved["first_text_ms"] <= saved["latency_ms"]
+        assert saved["panel_price"] == 49372.12
+        assert "$49,372.12" in llm.requests[0].system
+
+    def test_a_conversation_is_asked_from_the_start(self):
+        llm = FakeLLM(
+            [call("get_market_snapshot", symbol="BTC")],
+            ["BTC is at $49,372."],
+            ["Up 4.66%."],
+        )
+        saved = self.ask(llm, "BTC price?", "And the change?")
+        assert [c.role for c in llm.requests[-1].contents] == [
+            "user", "model", "user", "model", "user",
+        ]  # fmt: skip
+        assert saved["answer"] == "Up 4.66%."
+        assert saved["calls"] == []
+        assert [c["name"] for c in saved["earlier_calls"]] == ["get_market_snapshot"]
+        assert saved["usage"]["llm_calls"] == 1
+
+    def test_an_earlier_turn_without_the_model_fails_the_question(self):
+        llm = FakeLLM([LLMUnavailable("HTTP 503")], ["Never asked."])
+        assert self.ask(llm, "BTC price?", "And ETH?")["trace"]["error"] == "HTTP 503"
+        assert len(llm.requests) == 1
 
 
 class TestPacer:
@@ -186,6 +244,18 @@ class TestReport:
     def test_missing_answers_are_visible(self):
         summary = summarise(self.QUESTIONS, self.RECORDS[:1], "dev")
         assert (summary["answered"], summary["asked"]) == (1, 2)
+
+    def test_time_to_the_first_text(self):
+        """The first version sent nothing before its answer was complete."""
+        rows = [record("a"), record("b", first_text_ms=500)]
+        assert summarise(self.QUESTIONS, rows, "dev")["first_text_p50"] == 1250
+
+    def test_figures_of_an_earlier_turn_are_known(self):
+        rows = [record("a")]
+        rows[0].update(earlier_calls=rows[0]["calls"], calls=[])
+        summary = summarise(self.QUESTIONS, rows, "dev")
+        assert summary["metrics"]["numbers_grounded"] == (1, 1)
+        assert summary["metrics"]["tools_exact"] == (0, 1)
 
     def test_percentiles(self):
         assert percentile([1, 2, 3, 4], 50) == 2.5

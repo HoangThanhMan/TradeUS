@@ -25,12 +25,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+from qdrant_client import QdrantClient
 
 from app.config import settings
+from app.embeddings import Embedder, build_embedder
+from app.qdrant_store import build_client, search
+from app.traces import AgentTrace, ToolCallRecord
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +97,14 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "What to search for, in natural language",
+                    "description": "What to search for, in English",
                 },
                 "symbol": {
                     "type": "string",
-                    "description": "Optional trading pair to restrict results to",
+                    "description": (
+                        "Only articles collected for this trading pair. Leave it out "
+                        "to search all articles."
+                    ),
                 },
                 "limit": {
                     "type": "integer",
@@ -198,15 +206,25 @@ async def search_news(
     normalised = normalise_symbol(symbol) if symbol else None
 
     try:
-        # Loading the encoder and embedding the query are blocking CPU work.
-        # Run them in a worker thread: on the event loop the first call stalls
-        # every other tool in the same round behind a model load.
-        hits = await asyncio.to_thread(_search_sync, query, normalised, limit)
-    except _CollectionMissing as exc:
-        return {"error": str(exc), "results": []}
+        embedder, client = _retrieval()
+        if not await asyncio.to_thread(client.collection_exists, settings.qdrant_collection):
+            return {
+                "error": f"Collection '{settings.qdrant_collection}' does not exist. "
+                "Run scripts/ingest_news.py first.",
+                "results": [],
+            }
+        hits = await asyncio.to_thread(
+            search,
+            client,
+            settings.qdrant_collection,
+            await embedder.embed_query(query),
+            limit=limit,
+            symbol=normalised,
+        )
     except Exception as exc:  # noqa: BLE001 - tools must degrade, not raise
-        logger.warning("search_news failed: %s", exc, exc_info=True)
-        return {"error": f"news search unavailable: {exc}", "results": []}
+        # Type only: Google repeats the API key in some error texts.
+        logger.warning("search_news failed: %s", type(exc).__name__)
+        return {"error": f"news search unavailable: {type(exc).__name__}", "results": []}
 
     return {
         "query": query,
@@ -229,35 +247,6 @@ async def search_news(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-class _CollectionMissing(RuntimeError):
-    """Raised when the news index has not been built yet."""
-
-
-def _search_sync(
-    query: str, symbol: str | None, limit: int
-) -> list[dict[str, Any]]:
-    """Blocking half of ``search_news``, run in a worker thread."""
-    from app.embeddings import build_embedder
-    from app.qdrant_store import build_client, search
-
-    embedder = _get_embedder(build_embedder)
-    client = _get_qdrant(build_client)
-
-    if not client.collection_exists(settings.qdrant_collection):
-        raise _CollectionMissing(
-            f"Collection '{settings.qdrant_collection}' does not exist. "
-            "Run scripts/ingest_news.py first."
-        )
-
-    return search(
-        client,
-        settings.qdrant_collection,
-        embedder.embed_query(query),
-        limit=limit,
-        symbol=symbol,
-    )
 
 
 def _bucket(score: float | None) -> str | None:
@@ -291,25 +280,24 @@ def _error_detail(response: httpx.Response) -> str:
     return str(detail)[:300]
 
 
-# The embedder and Qdrant client are expensive to build and safe to share, so
-# they are created once per process rather than per tool call.
-_embedder = None
-_qdrant_client = None
+# Created once per process and shared by every request.
+_embedder: Embedder | None = None
+_qdrant_client: QdrantClient | None = None
 
 
-def _get_embedder(factory: Callable[..., Any]):
-    """Lazily build the shared embedder."""
+def _retrieval() -> tuple[Embedder, QdrantClient]:
+    """The shared embedder and Qdrant client, created on first use."""
     global _embedder
     if _embedder is None:
-        _embedder = factory(allow_fallback=settings.embedding_allow_fallback)
-    return _embedder
+        _embedder = build_embedder()
+    return _embedder, qdrant()
 
 
-def _get_qdrant(factory: Callable[..., Any]):
-    """Lazily build the shared Qdrant client."""
+def qdrant() -> QdrantClient:
+    """The shared Qdrant client; embedded mode allows only one per folder."""
     global _qdrant_client
     if _qdrant_client is None:
-        _qdrant_client = factory(
+        _qdrant_client = build_client(
             url=settings.qdrant_url,
             path=settings.qdrant_path,
             api_key=settings.qdrant_api_key,
@@ -320,20 +308,15 @@ def _get_qdrant(factory: Callable[..., Any]):
 
 def warmup() -> None:
     """
-    Build the embedder and Qdrant client ahead of the first request.
+    Create the embedder and Qdrant client before the first request.
 
-    Blocking work -- call it from a thread. Called at startup so a user never
-    waits on a cold model load mid-conversation.
+    Loading the local embedding model blocks for seconds, so call it in a thread.
     """
-    from app.embeddings import build_embedder
-    from app.qdrant_store import build_client
-
-    _get_embedder(build_embedder)
-    _get_qdrant(build_client)
+    _retrieval()
 
 
 def reset_clients() -> None:
-    """Drop the cached embedder and Qdrant client. Used by tests."""
+    """Close and drop the shared embedder and Qdrant client."""
     global _embedder, _qdrant_client
     if _qdrant_client is not None:
         try:
@@ -352,6 +335,23 @@ TOOL_REGISTRY: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
 }
 
 
+async def run_tool(
+    name: str, arguments: dict[str, Any], trace: AgentTrace
+) -> dict[str, Any]:
+    """Execute one tool and add it to the trace."""
+    started = time.perf_counter()
+    result = await call_tool(name, arguments)
+    record = ToolCallRecord(
+        name=name,
+        arguments=arguments,
+        duration_ms=round((time.perf_counter() - started) * 1000, 1),
+        ok="error" not in result,
+    )
+    trace.tool_calls.append(record)
+    logger.info("tool %s ok=%s in %.0f ms", name, record.ok, record.duration_ms)
+    return result
+
+
 async def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """
     Execute one tool by name.
@@ -365,7 +365,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return {"error": f"unknown tool '{name}'"}
 
     try:
-        return await handler(**arguments)
+        async with asyncio.timeout(settings.tool_timeout):
+            return await handler(**arguments)
+    except TimeoutError:
+        logger.warning("Tool %s ran into its time limit", name)
+        return {"error": f"{name} took too long to answer"}
     except TypeError as exc:
         logger.warning("Bad arguments for %s: %s", name, exc)
         return {"error": f"invalid arguments for {name}: {exc}"}

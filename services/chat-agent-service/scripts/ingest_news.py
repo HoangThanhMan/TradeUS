@@ -25,16 +25,19 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import os
 import sys
 from collections.abc import Iterable
 from datetime import datetime
 
+from qdrant_client import QdrantClient
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.config import settings  # noqa: E402
-from app.embeddings import build_embedder  # noqa: E402
+from app.embeddings import Embedder, build_embedder  # noqa: E402
 from app.qdrant_store import (  # noqa: E402
     NewsChunk,
     build_client,
@@ -145,26 +148,34 @@ def select_new_or_changed(
     return pending, skipped
 
 
-def embed_and_upsert(
-    client,
-    embedder,
+async def embed_and_upsert(
+    client: QdrantClient,
+    embedder: Embedder,
     collection: str,
     chunks: list[NewsChunk],
     batch_size: int,
     max_chunk_chars: int,
+    *,
+    recreate: bool = False,
 ) -> int:
-    """Embed in batches and write each batch, so a late failure keeps progress."""
+    """
+    Embed in batches and write each batch, so a late failure keeps progress.
+
+    The collection is created, or with ``recreate`` replaced, only once the first
+    batch has its vectors: a rebuild without quota must not empty the index.
+    """
     written = 0
 
     for start in range(0, len(chunks), batch_size):
         batch = chunks[start : start + batch_size]
         texts = [chunk.embedding_text(max_chunk_chars) for chunk in batch]
+        vectors = await embedder.embed_documents(texts)
 
-        vectors = embedder.embed_documents(texts)
+        if start == 0:
+            ensure_collection(client, collection, len(vectors[0]), recreate=recreate)
         written += upsert_chunks(
             client, collection, batch, vectors, max_chunk_chars
         )
-
         logger.info("Embedded and upserted %d/%d", written, len(chunks))
 
     return written
@@ -208,11 +219,8 @@ def main() -> None:
         level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
     )
 
-    # Built before reading MongoDB: if the embedder cannot be constructed there
-    # is no point loading anything. No silent backend fallback here -- mixing
-    # vector spaces inside one collection is worse than failing.
+    # Fails on a missing key before any work is done.
     embedder = build_embedder(args.backend)
-    logger.info("Embedder: %s (%d-dim)", embedder.name, embedder.dimension)
 
     databases = args.databases or settings.mongodb_databases_list
     chunks = load_articles(
@@ -230,31 +238,25 @@ def main() -> None:
         api_key=settings.qdrant_api_key,
         timeout=settings.qdrant_timeout,
     )
-    collection_info = ensure_collection(
-        client, args.collection, embedder.dimension, recreate=args.recreate
+    fingerprints: dict[str, str] = {}
+    if not (args.force or args.recreate) and client.collection_exists(args.collection):
+        fingerprints = existing_fingerprints(client, args.collection)
+    pending, skipped = select_new_or_changed(
+        chunks, fingerprints, settings.max_chunk_chars
     )
-
-    if args.force or collection_info["created"]:
-        pending, skipped = chunks, 0
-    else:
-        pending, skipped = select_new_or_changed(
-            chunks,
-            existing_fingerprints(client, args.collection),
-            settings.max_chunk_chars,
-        )
-
     logger.info("%d to embed, %d unchanged and skipped", len(pending), skipped)
 
-    written = 0
-    if pending:
-        written = embed_and_upsert(
+    written = asyncio.run(
+        embed_and_upsert(
             client,
             embedder,
             args.collection,
             pending,
             args.batch_size,
             settings.max_chunk_chars,
+            recreate=args.recreate,
         )
+    )
 
     total = client.count(args.collection).count
     symbols: dict[str, int] = {}
@@ -263,7 +265,7 @@ def main() -> None:
 
     print()
     print(f"Collection : {args.collection}")
-    print(f"Embedder   : {embedder.name} ({embedder.dimension}-dim)")
+    print(f"Embedder   : {embedder.name}")
     print(f"Articles   : {len(chunks)} loaded, {written} embedded, {skipped} skipped")
     print(f"Points     : {total} in collection")
     print(f"Symbols    : {dict(sorted(symbols.items(), key=lambda kv: -kv[1]))}")

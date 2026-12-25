@@ -1,34 +1,25 @@
 """
-Tests for the tools, the agent loop and the SSE contract.
+Tests for the tools and the rule-based answer.
 
-No network, no API key, no model download: downstream services are stubbed with
-``httpx.MockTransport`` and the tool registry is patched where the loop itself is
-under test.
-
-The SSE tests matter most. ``apps/web/src/components/page/ChatbotPanel.tsx``
-parses this stream by hand, so the wire format is a real contract with a real
-consumer — if these break, the chat panel silently renders nothing.
+No network and no API key: downstream services are ``httpx.MockTransport`` stubs
+and Qdrant runs in memory.
 """
 
 import asyncio
-import json
 import os
 import sys
 
 import httpx
 import pytest
+from qdrant_client import QdrantClient
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import tools  # noqa: E402
-from app.agent import (  # noqa: E402
-    SYSTEM_PROMPT,
-    AgentTrace,
-    answer,
-    plan_tools,
-    render_rule_based_answer,
-    stream_answer,
-)
+from app.config import settings  # noqa: E402
+from app.prompt import build_system_prompt  # noqa: E402
+from app.qdrant_store import NewsChunk, ensure_collection, upsert_chunks  # noqa: E402
+from app.rules import plan_tools, render_rule_based_answer  # noqa: E402
 from app.tools import call_tool, normalise_symbol  # noqa: E402
 
 
@@ -210,6 +201,60 @@ class TestGetSentimentSummary:
         assert seen["days"] == "90"
 
 
+class TestSearchNews:
+    """Retrieval through a real in-memory Qdrant."""
+
+    @pytest.fixture
+    def index(self, monkeypatch):
+        """Two articles, and an embedder that puts every question next to the first."""
+
+        class Embedder:
+            async def embed_query(self, text):
+                return [1.0, 0.1]
+
+        client = QdrantClient(location=":memory:")
+        ensure_collection(client, settings.qdrant_collection, 2)
+        chunks = [
+            NewsChunk("https://x.com/1", "ETF inflows", "Up.", "BTCUSDT", "2026-12-24", "yahoo"),
+            NewsChunk("https://x.com/2", "Solana outage", "Down.", "SOLUSDT", "2026-12-23", "y"),
+        ]
+        upsert_chunks(client, settings.qdrant_collection, chunks, [[1.0, 0.0], [0.0, 1.0]])
+        monkeypatch.setattr(tools, "_embedder", Embedder())
+        monkeypatch.setattr(tools, "_qdrant_client", client)
+        return client
+
+    def test_returns_the_closest_articles_with_their_date_and_link(self, index):
+        result = run(tools.search_news("etf", limit=1))
+
+        assert result["count"] == 1
+        article = result["results"][0]
+        assert article["title"] == "ETF inflows"
+        assert article["link"] == "https://x.com/1"
+        assert article["published_at"] == "2026-12-24"
+
+    def test_can_be_limited_to_one_pair(self, index):
+        result = run(tools.search_news("etf", symbol="sol"))
+
+        assert [a["title"] for a in result["results"]] == ["Solana outage"]
+
+    def test_a_missing_index_says_how_to_build_it(self, index):
+        index.delete_collection(settings.qdrant_collection)
+
+        assert "ingest_news" in run(tools.search_news("etf"))["error"]
+
+    def test_a_failed_embedding_is_reported_without_its_text(self, index, monkeypatch):
+        """Google repeats the API key in some error texts."""
+
+        class Embedder:
+            async def embed_query(self, text):
+                raise RuntimeError("key AIzaSECRET rejected")
+
+        monkeypatch.setattr(tools, "_embedder", Embedder())
+        result = run(tools.search_news("etf"))
+
+        assert result == {"error": "news search unavailable: RuntimeError", "results": []}
+
+
 class TestCallTool:
     """Dispatch has to tolerate everything a language model might emit."""
 
@@ -222,6 +267,19 @@ class TestCallTool:
         result = run(call_tool("get_market_snapshot", {"not_a_param": 1}))
         assert "invalid arguments" in result["error"]
 
+    def test_a_hanging_tool_is_cut_off(self, monkeypatch):
+        """One stuck service must not use up the time for the whole answer."""
+
+        async def hang(symbol):
+            await asyncio.sleep(5)
+
+        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_market_snapshot", hang)
+        monkeypatch.setattr(settings, "tool_timeout", 0.05)
+
+        result = run(call_tool("get_market_snapshot", {"symbol": "BTCUSDT"}))
+
+        assert "took too long" in result["error"]
+
     def test_every_declared_tool_is_registered(self):
         """A declaration with no implementation would fail only at runtime."""
         declared = {tool["name"] for tool in tools.TOOL_DECLARATIONS}
@@ -230,8 +288,17 @@ class TestCallTool:
     def test_the_prompt_names_exactly_the_available_tools(self):
         """A tool the prompt mentions but nobody registered is a dead end."""
         for name in tools.TOOL_REGISTRY:
-            assert name in SYSTEM_PROMPT
-        assert "get_prediction" not in SYSTEM_PROMPT
+            assert name in build_system_prompt("BTCUSDT", None)
+        assert "get_prediction" not in build_system_prompt("BTCUSDT", None)
+
+    def test_system_prompt_names_the_pairs_with_data(self):
+        """Asked for SOL with a BTC chart open, the agent used to say it only had BTC."""
+        for coin in ("BTC", "ETH", "BNB", "SOL", "XRP"):
+            assert coin in build_system_prompt("BTCUSDT", None)
+
+    def test_system_prompt_describes_the_open_chart(self):
+        assert "ETHUSDT chart open, at $1,574.10." in build_system_prompt("ETHUSDT", 1574.1)
+        assert "ETHUSDT chart open." in build_system_prompt("ETHUSDT", None)
 
     def test_the_model_forecast_is_not_a_tool(self):
         """The LSTM does not beat chance, so the agent must not quote it."""
@@ -324,161 +391,3 @@ class TestAnswerRendering:
         """The fallback must never be mistaken for a model-written answer."""
         text = render_rule_based_answer("BTCUSDT", {})
         assert "without an LLM" in text
-
-
-class TestAgentLoop:
-    """End-to-end through answer(), with tools stubbed."""
-
-    @pytest.fixture
-    def stub_tools(self, monkeypatch):
-        """Replace the registry with recording stubs."""
-        called = []
-
-        async def snapshot(symbol):
-            called.append("get_market_snapshot")
-            return {**SNAPSHOT, "symbol": symbol}
-
-        async def sentiment(symbol, days=7):
-            called.append("get_sentiment_summary")
-            return {"symbol": symbol, "sample_count": 9, "period_days": 7,
-                    "average_sentiment": 0.4, "sentiment_bucket": "bullish"}
-
-        async def news(query, symbol=None, limit=5):
-            called.append("search_news")
-            return {"results": [{"title": "A Real Headline", "link": "https://x"}]}
-
-        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_market_snapshot", snapshot)
-        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_sentiment_summary", sentiment)
-        monkeypatch.setitem(tools.TOOL_REGISTRY, "search_news", news)
-        return called
-
-    def test_records_every_tool_call_in_the_trace(self, stub_tools, monkeypatch):
-        """The trace is how "did it call the tool?" gets answered."""
-        from app.config import settings
-
-        monkeypatch.setattr(settings, "agent_backend", "rules")
-
-        text, trace = run(
-            answer("What's the sentiment and is now a good time?", "ETHUSDT")
-        )
-
-        assert set(stub_tools) == {
-            "get_market_snapshot",
-            "get_sentiment_summary",
-            "search_news",
-        }
-        assert {t["name"] for t in trace.as_dict()["tools"]} == set(stub_tools)
-        assert "A Real Headline" in text
-
-    def test_falls_back_when_gemini_is_unavailable(self, stub_tools, monkeypatch):
-        """A broken LLM must degrade to the rule-based path, not 500."""
-        from app.config import settings
-
-        monkeypatch.setattr(settings, "agent_backend", "gemini")
-        monkeypatch.setattr(settings, "gemini_api_key", "a-key")
-
-        async def explode(*args, **kwargs):
-            raise RuntimeError("403 CONSUMER_SUSPENDED")
-
-        monkeypatch.setattr("app.agent.run_gemini_agent", explode)
-
-        text, trace = run(answer("what is the sentiment?", "BTCUSDT"))
-
-        assert trace.backend == "rules"
-        assert "CONSUMER_SUSPENDED" in (trace.error or "")
-        assert text
-
-    def test_falls_back_when_gemini_is_too_slow(self, stub_tools, monkeypatch):
-        """A slow LLM must hit the budget and degrade before the proxy gives up."""
-        from app.config import settings
-
-        monkeypatch.setattr(settings, "agent_backend", "gemini")
-        monkeypatch.setattr(settings, "gemini_api_key", "a-key")
-        monkeypatch.setattr(settings, "gemini_timeout_seconds", 0.05)
-
-        async def hang(*args, **kwargs):
-            await asyncio.sleep(5)
-            return "never returned"
-
-        monkeypatch.setattr("app.agent.run_gemini_agent", hang)
-
-        text, trace = run(answer("what is the sentiment?", "BTCUSDT"))
-
-        assert trace.backend == "rules"
-        assert "timeout" in (trace.error or "")
-        assert "A Real Headline" in text
-
-
-class TestSSEContract:
-    """The wire format ChatbotPanel.tsx parses by hand."""
-
-    @pytest.fixture
-    def stub_answer(self, monkeypatch):
-        """Pin the answer text so the stream can be asserted exactly."""
-
-        async def fake_answer(message, symbol="BTCUSDT", current_price=None):
-            trace = AgentTrace(backend="rules", rounds=1)
-            return "Hello there, market friend.", trace
-
-        monkeypatch.setattr("app.agent.answer", fake_answer)
-        monkeypatch.setattr("app.config.settings.stream_delay_ms", 0)
-
-    def collect(self, **kwargs):
-        """Drain stream_answer into a list of lines."""
-
-        async def drain():
-            return [chunk async for chunk in stream_answer("q", **kwargs)]
-
-        return run(drain())
-
-    def test_terminates_with_done(self, stub_answer):
-        """ChatbotPanel stops reading on [DONE]; without it the panel hangs."""
-        assert self.collect()[-1] == "data: [DONE]\n\n"
-
-    def test_every_line_is_a_data_frame(self, stub_answer):
-        """Anything else in the stream would break the client's line parser."""
-        assert all(chunk.startswith("data: ") for chunk in self.collect())
-        assert all(chunk.endswith("\n\n") for chunk in self.collect())
-
-    def test_chunks_reassemble_to_the_exact_answer(self, stub_answer):
-        """The client concatenates chunks; whitespace must survive the split."""
-        text = ""
-        for chunk in self.collect():
-            payload = chunk[6:].strip()
-            if payload == "[DONE]":
-                break
-            parsed = json.loads(payload)
-            text += parsed.get("text", "")
-
-        assert text == "Hello there, market friend."
-
-    def test_emits_a_trace_event_before_done(self, stub_answer):
-        """Additive: the existing client ignores frames with no `text` key."""
-        chunks = self.collect()
-        trace_frames = [
-            json.loads(c[6:].strip())
-            for c in chunks
-            if c[6:].strip() != "[DONE]" and "trace" in c
-        ]
-
-        assert len(trace_frames) == 1
-        assert trace_frames[0]["trace"]["backend"] == "rules"
-
-    def test_stream_still_terminates_when_the_agent_explodes(self, monkeypatch):
-        """
-        An unhandled failure must still close the stream.
-
-        Otherwise the browser waits on an open socket forever and the panel
-        shows a spinner with no error.
-        """
-
-        async def explode(*args, **kwargs):
-            raise RuntimeError("catastrophe")
-
-        monkeypatch.setattr("app.agent.answer", explode)
-        monkeypatch.setattr("app.config.settings.stream_delay_ms", 0)
-
-        chunks = self.collect()
-
-        assert chunks[-1] == "data: [DONE]\n\n"
-        assert "could not complete" in chunks[0]

@@ -164,7 +164,7 @@ Method, every option, and the caveats for each test: [`scripts/loadtest/README.m
 | User Service | NestJS + TypeScript |
 | Sentiment Service | Python (FastAPI, Gemini API + optional local RoBERTa) |
 | Prediction Service | Python (PyTorch LSTM, TorchScript) |
-| Chat Agent Service | Python (FastAPI, Gemini function calling) |
+| Chat Agent Service | Python (FastAPI, LangGraph, Gemini function calling) |
 | Message Broker | RabbitMQ |
 | Primary Database | MongoDB (Mongoose) |
 | Cache | Redis |
@@ -373,11 +373,11 @@ Full write-up: [`training/report.md`](services/sentiment-service/training/report
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` |
 | `search_news(query, symbol?)` | Qdrant top-k over the `news_chunks` index |
 
-The loop is capped at 3 tool rounds, tools in the same round run concurrently, and the final answer streams over SSE. Every turn emits a trace of which tools ran, with what arguments, and how long each took — so "did it actually retrieve anything?" is answerable from the logs rather than by trusting the prose.
+The turn is a LangGraph state machine: at most 3 tool rounds, tools of one round run concurrently, and the text streams to the browser while Gemini is still writing. Conversations are kept in MongoDB for 7 days, so "and ETH?" works. Every turn ends with a trace of the tools that ran, their arguments and duration, and the tokens used.
 
-Two design choices worth stating: **tools never raise** (a failure returns an error the model can report, so a dead dependency degrades the answer instead of the request), and **`AGENT_BACKEND=rules`** is a deterministic keyword planner over the same tools that serves as the fallback whenever Gemini fails — it drives the identical execution path and states plainly that no model wrote its output.
+**A failure never becomes a made-up answer.** A tool that fails returns an error the model can report. When Gemini fails before the first word, a keyword planner answers from the same tools and says that no model wrote the text; when it fails later, the user sees that the answer was cut off.
 
-`apps/web/app/api/chatbot/route.ts` is a thin proxy to this service and keeps the original SSE wire format, so the frontend chat panel is unchanged.
+How it works and why: [`services/chat-agent-service/README.md`](services/chat-agent-service/README.md).
 
 ### 🐳 Docker Compose
 All services are containerized and declared in `docker-compose.dev.yml` with explicit network topology, port bindings, and dependency ordering. Services include infrastructure (MongoDB, Redis, RabbitMQ, Qdrant), data collection, AI/ML, backend, WebSocket cluster, and load balancer. `docker-compose.prod.yml` is the deployment variant.

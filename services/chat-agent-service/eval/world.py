@@ -25,6 +25,7 @@ import numpy as np
 
 from app import tools
 from app.config import settings
+from app.embeddings import Embedder
 from app.qdrant_store import NewsChunk, build_client, ensure_collection, upsert_chunks
 from scripts.ingest_news import normalise_symbol
 
@@ -36,7 +37,9 @@ VECTORS_PATH = HERE / "fixture_vectors.npz"
 class FrozenWorld:
     """Context manager that points the tools at the frozen data."""
 
-    def __init__(self, fixtures: dict[str, Any], vectors: Any, embedder: Any) -> None:
+    def __init__(
+        self, fixtures: dict[str, Any], vectors: list[list[float]], embedder: Embedder | None
+    ) -> None:
         self.now = datetime.fromisoformat(fixtures["now"])
         self._market = fixtures["market"]
         self._articles = fixtures["articles"]
@@ -45,7 +48,7 @@ class FrozenWorld:
         self._calls: list[dict[str, Any]] = []
 
     @classmethod
-    def load(cls, embedder: Any) -> FrozenWorld:
+    def load(cls, embedder: Embedder | None) -> FrozenWorld:
         """The committed fixtures. ``embedder`` only embeds the agent's queries."""
         fixtures = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
         vectors = np.load(VECTORS_PATH)["vectors"].astype(np.float32).tolist()
