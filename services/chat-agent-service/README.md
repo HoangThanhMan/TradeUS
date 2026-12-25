@@ -133,9 +133,9 @@ collection from scratch.
 python -m pytest tests/ -q
 ```
 
-57 tests. Downstream services are stubbed with `httpx.MockTransport` and the
-end-to-end ones use embedded Qdrant with a stub embedder, so the suite needs no
-Docker, no API key and no model download.
+Downstream services are stubbed with `httpx.MockTransport` and the end-to-end
+tests use embedded Qdrant with a stub embedder, so the suite needs no Docker, no
+API key and no model download.
 
 The SSE tests are the load-bearing ones: `ChatbotPanel.tsx` parses that stream
 by hand, so the wire format is a contract with a real consumer.
@@ -143,3 +143,21 @@ by hand, so the wire format is a contract with a real consumer.
 > One caveat worth knowing: embedded Qdrant ignores payload indexes and filters
 > by brute force. Filter *behaviour* is covered by the tests, but the index
 > *types* are only exercised against a real server.
+
+## Evaluation
+
+`eval/` asks the agent 80 questions on frozen prices, scores and articles, and
+scores the answers with fixed rules: right tools, right trading pair, every
+figure present in a tool result, real sources, fresh news, correct refusals.
+Results are in [`eval/report.md`](eval/report.md); the state of the labels is in
+[`eval/LABELING.md`](eval/LABELING.md).
+
+```bash
+export GEMINI_API_KEY=...
+python -m eval.run --name my_change --split dev     # about 100 model calls
+python -m eval.report v0_loop my_change             # rewrites eval/report.md
+```
+
+The runner stays below 12 calls a minute, skips questions that already have an
+answer, and stops when the daily quota is used up; run it again to continue. An
+answer from the keyword fallback is retried, never scored.
