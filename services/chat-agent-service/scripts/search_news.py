@@ -1,10 +1,9 @@
 """
 Manual top-k query against the Qdrant ``news_chunks`` collection.
 
-This is the Sprint 2 definition-of-done check: run a query, confirm the results
-are on-topic. It is also the exact retrieval call the agent's ``search_news``
-tool will make in T3.2, so whatever this returns is what the chatbot will be
-grounded on.
+Run a query and look whether the results fit. The agent's ``search_news`` tool uses
+the same index and the same search, but can also limit the age of the articles and
+sort them by date.
 
 Usage:
     cd services/chat-agent-service

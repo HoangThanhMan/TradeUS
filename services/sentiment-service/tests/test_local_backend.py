@@ -50,6 +50,25 @@ def bare_service():
     return service
 
 
+class TestCoinDetection:
+    """An article without a feed, such as a Reddit post, is filed by its words."""
+
+    @pytest.mark.parametrize(
+        "text,symbol",
+        [
+            ("XRP's next 10 years: whether to buy, hold or avoid it", "XRPUSDT"),
+            ("Together with a partner, Solana ships a new client", "SOLUSDT"),
+            ("A solution for Cardano wallets", "ADAUSDT"),
+            ("ETHUSDT breaks out", "ETHUSDT"),
+            ("Why $ETH beats old Bitcoins", "BTCUSDT"),
+            ("Whether Canada resolves this is open", "BTCUSDT"),
+        ],
+    )
+    def test_only_whole_words_name_a_coin(self, text, symbol):
+        """'whether' is not ETH and 'solution' is not SOL."""
+        assert bare_service()._detect_symbol(text.lower()) == symbol
+
+
 class TestBackendRouting:
     """The backend switch picks the right path and always stamps provenance."""
 

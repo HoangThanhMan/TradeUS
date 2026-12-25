@@ -228,8 +228,7 @@ def search(
     """
     Top-k search over ``news_chunks``, optionally filtered by symbol and recency.
 
-    Returns plain dicts so callers (and the agent tool in T3.2) do not need to
-    import Qdrant types.
+    Returns plain dicts so callers do not need to import Qdrant types.
     """
     from qdrant_client import models
 
