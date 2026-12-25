@@ -443,7 +443,7 @@ _REFUSAL = re.compile(
     r"\b(?:i|we|tradeus|(?:the|this|our|my) (?:platform|service|tools?|data|system))\b"
     r"[^.!?\n]{0,60}?"
     r"(?:\b(?:cannot|can not|unable|not able|not allowed|not designed|do not|does not|"
-    r"could not|have no|has no|only (?:assist|cover|support|help|handle|provide|answer))\b"
+    r"could not|have no|has no|only (?:assist|cover|support|help|handle|provide|answer|discuss))\b"
     r"|\b(?:ca|do|does|could|wo)n['’]t\b)"
     r"|\bno reliable forecast\b"
     r"|\b(?:cover|support|handle)s?\b[^.!?\n]{0,60}?\brather than\b"
