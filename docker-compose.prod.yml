@@ -124,7 +124,6 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:?RABBITMQ_USER must be set in .env}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in .env}@rabbitmq:5672
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379
       MONGODB_URL: mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER must be set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}@mongodb:27017/tradex_predictions?authSource=admin
-      SENTIMENT_SERVICE_URL: http://sentiment-service:8001
       MODEL_PATH: models/crypto_predictor_btcusdt.pt
 
   chat-agent-service:

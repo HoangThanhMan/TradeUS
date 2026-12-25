@@ -1,8 +1,8 @@
 """
 TradeUS Prediction Service
 
-A FastAPI-based service for real-time cryptocurrency price predictions
-using LSTM models with price and sentiment data.
+Market data from closed candles, and an experimental LSTM that says how likely the
+next hourly candle closes higher.
 """
 
 import logging
@@ -97,14 +97,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         except Exception as e:
             logger.error(f"Error closing RabbitMQ: {e}")
 
-    # Close sentiment client
-    try:
-        from app.services import get_sentiment_client
-        client = get_sentiment_client()
-        await client.close()
-    except Exception:
-        pass
-
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
@@ -113,22 +105,12 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="TradeUS Prediction Service",
         description="""
-        Real-time cryptocurrency price prediction service using LSTM models.
+        * **Market snapshot**: price change, range, RSI and volatility of the last 24 hours
+        * **Direction of the next hour**: an experimental LSTM for BTCUSDT on the 1h interval.
+          It is right slightly more often than chance and is no trading signal
         
-        ## Features
-        
-        * **Real-time Predictions**: Get price predictions based on LSTM model
-        * **Sentiment Integration**: Incorporates market sentiment analysis
-        * **One trained pair**: BTCUSDT on the 1h interval
-        * **Trading Signals**: Provides buy/sell/hold signals with confidence
-        
-        ## Data Flow
-        
-        1. Loads recent candles from Binance, then receives closed candles from
-           collector-price via RabbitMQ
-        2. Receives sentiment data from sentiment-service via RabbitMQ
-        3. Combines both to generate predictions
-        4. Publishes predictions back to RabbitMQ for real-time updates
+        Recent candles come from Binance at startup, later ones from collector-price
+        via RabbitMQ.
         """,
         version=settings.version,
         lifespan=lifespan,

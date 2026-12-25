@@ -258,7 +258,7 @@ export default function DashboardPage() {
                 </div>
                 <h4 className="text-lg font-bold text-gray-800 mb-2">VIP Feature</h4>
                 <p className="text-sm text-gray-500 mb-6">
-                  The price model is an experiment for VIP members. In our tests it was no better than chance.
+                  An experiment for VIP members: how likely Bitcoin closes higher in the next hour. In our tests it was right only slightly more often than a coin flip.
                 </p>
                 <button
                   onClick={() => router.push('/vip-register')}

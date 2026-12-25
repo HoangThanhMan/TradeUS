@@ -17,7 +17,7 @@ COPY requirements.txt .
 # đó tải về rồi nằm không. Bản CPU chỉ ~200 MB, build nhanh hơn nhiều và ít đứt
 # giữa chừng hơn — lần build đầu ở đây đã timeout sau 49 phút vì tải bản CUDA.
 #
-# Không cần sửa code: model_manager.py:256 đã chọn
+# Không cần sửa code: model_manager.py đã chọn
 # torch.device("cuda" if torch.cuda.is_available() else "cpu").
 RUN pip install --no-cache-dir --timeout 120 --retries 10 \
     --index-url https://download.pytorch.org/whl/cpu \

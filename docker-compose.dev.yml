@@ -187,7 +187,6 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       MONGODB_URL: mongodb://admin:password@mongodb:27017/tradex_predictions?authSource=admin
-      SENTIMENT_SERVICE_URL: http://sentiment-service:8001
       MODEL_PATH: models/crypto_predictor_btcusdt.pt
     volumes:
       - ./services/prediction-service/models:/app/models:ro
@@ -195,8 +194,6 @@ services:
       rabbitmq:
         condition: service_healthy
       mongodb:
-        condition: service_healthy
-      sentiment-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8002/health').raise_for_status()"]

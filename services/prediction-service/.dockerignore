@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .Python
+.venv/
 venv/
 ENV/
 .env
@@ -19,6 +20,8 @@ Thumbs.db
 .idea/
 .vscode/
 tests/
+eval/
+training/
 *.md
 *.txt
 !requirements.txt

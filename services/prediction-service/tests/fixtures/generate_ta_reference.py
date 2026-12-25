@@ -1,7 +1,7 @@
 """
-Regenerate ta_reference.json with the library the model was trained on.
+Regenerate ta_reference.json with an independent library.
 
-    pip install -r eval/requirements.txt
+    pip install -r training/requirements.txt
     python tests/fixtures/generate_ta_reference.py
 
 The series is a synthetic random walk at BTC price levels. The reference values
