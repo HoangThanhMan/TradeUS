@@ -60,7 +60,6 @@ export function BacktestConfig({ onRun, isRunning }: Props) {
 
   const [splitCapital, setSplitCapital] = useState(false);
   const [splitParts, setSplitParts] = useState(2); // 🔥 NEW: Number of parts to split
-  const [useAI, setUseAI] = useState(false);
 
   // 🔥 NEW: Track custom conditions from StrategyBuilder
   const [customConditions, setCustomConditions] = useState<StrategyCondition[]>(
@@ -125,8 +124,6 @@ export function BacktestConfig({ onRun, isRunning }: Props) {
       advancedOptions: {
         splitCapital,
         splitParts: splitCapital ? splitParts : undefined,
-        useAIPrediction: useAI,
-        aiModelId: null,
       },
     };
 
@@ -429,16 +426,6 @@ export function BacktestConfig({ onRun, isRunning }: Props) {
                   <span className="text-sm text-gray-700">parts</span>
                 )}
               </div>
-
-              <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  checked={useAI}
-                  onChange={(e) => setUseAI(e.target.checked)}
-                  className="rounded border-gray-300"
-                />
-                Only enter when AI predicts cross up
-              </label>
             </div>
           </div>
 

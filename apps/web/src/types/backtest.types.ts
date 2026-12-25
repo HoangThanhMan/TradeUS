@@ -22,8 +22,6 @@ export interface BacktestConfig {
 export interface AdvancedOptions {
   splitCapital: boolean;
   splitParts?: number;
-  useAIPrediction: boolean;
-  aiModelId?: string | null;
 }
 
 /**
@@ -110,7 +108,6 @@ export interface BacktestTrade {
 export interface BacktestResult {
   config: BacktestConfig;
   trades: BacktestTrade[];
-  aiPredictions?: AIPrediction[];
   summary: BacktestSummary;
   chartData: BacktestChartData;
   executionTime: number;
@@ -175,36 +172,6 @@ export interface EquityPoint {
 
 /**
  * ==========================================
- * AI PREDICTION INTEGRATION
- * ==========================================
- */
-
-export interface AIPrediction {
-  timestamp: number;
-  symbol: string;
-  predictedPrice: number;
-  direction: 'UP' | 'DOWN' | 'NEUTRAL';
-  confidence: number;
-  modelId: string;
-}
-
-export interface AIModel {
-  id: string;
-  name: string;
-  version: string;
-  type: 'LSTM' | 'GRU' | 'Transformer' | 'Custom';
-  uploadedAt: string;
-  uploadedBy: string;
-  isActive: boolean;
-  performance?: {
-    winRate: number;
-    avgAccuracy: number;
-    testedOnSamples: number;
-  };
-}
-
-/**
- * ==========================================
  * API REQUEST/RESPONSE
  * ==========================================
  */
@@ -216,19 +183,6 @@ export interface BacktestRequest {
 export interface BacktestResponse {
   success: boolean;
   result?: BacktestResult;
-  error?: string;
-}
-
-export interface UploadAIModelRequest {
-  file: File;
-  name: string;
-  version: string;
-  type: string;
-}
-
-export interface UploadAIModelResponse {
-  success: boolean;
-  model?: AIModel;
   error?: string;
 }
 
@@ -270,6 +224,7 @@ export const STRATEGY_TEMPLATES: StrategyTemplate[] = [
         indicator1Color: '#22C55E', // Green
         action: 'cross_below',
         indicator2: 'BB_Lower',
+        indicator2Params: [20],
         indicator2Color: '#EAB308', // Yellow
       },
     ],
@@ -339,7 +294,7 @@ export const STRATEGY_TEMPLATES: StrategyTemplate[] = [
   {
     id: 'volume_breakout',
     name: 'Volume Breakout',
-    description: 'Buy when price breaks resistance with high volume',
+    description: 'Buy when price crosses above its average with high volume',
     category: 'volume',
     conditions: [
       {
@@ -447,8 +402,8 @@ export const STRATEGY_TEMPLATES: StrategyTemplate[] = [
   },
   {
     id: 'bb_squeeze',
-    name: 'BB Squeeze Breakout',
-    description: 'Buy when BB bands contract then expand',
+    name: 'BB Breakout',
+    description: 'Buy when price crosses above the upper band',
     category: 'volatility',
     conditions: [
       {
@@ -498,8 +453,8 @@ export const STRATEGY_TEMPLATES: StrategyTemplate[] = [
   },
   {
     id: 'volatility_contraction',
-    name: 'Low Volatility Entry',
-    description: 'Buy when BB bands are tight (low volatility)',
+    name: 'Above the Middle Band',
+    description: 'Buy when price is above the middle Bollinger band',
     category: 'volatility',
     conditions: [
       {

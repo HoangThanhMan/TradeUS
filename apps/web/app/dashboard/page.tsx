@@ -258,7 +258,7 @@ export default function DashboardPage() {
                 </div>
                 <h4 className="text-lg font-bold text-gray-800 mb-2">VIP Feature</h4>
                 <p className="text-sm text-gray-500 mb-6">
-                  ML Prediction is exclusively available for VIP members. Upgrade to VIP to unlock AI-powered price predictions.
+                  The price model is an experiment for VIP members. In our tests it was no better than chance.
                 </p>
                 <button
                   onClick={() => router.push('/vip-register')}
