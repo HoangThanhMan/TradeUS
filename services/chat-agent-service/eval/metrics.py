@@ -46,8 +46,7 @@ def score(
     articles = _articles(known)
     cited, invented = cited_articles(answer, asked, trace, articles)
 
-    if panel_price is not None:
-        known.append({"arguments": {}, "result": {"panel_price": panel_price}})
+    known.append({"arguments": {}, "result": [panel_price, now]})
 
     return {
         "tools_exact": _tools_exact(question, tool_results),

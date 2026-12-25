@@ -10,8 +10,9 @@ One point per article:
   ``content`` and ``source`` so a retrieved hit can be quoted without a second
   round trip to MongoDB
 
-``symbol`` and ``published_at`` get payload indexes because the agent's
-``search_news`` tool filters on symbol and the answers are time sensitive.
+``symbol`` is the feed an article came from, which is often about another coin, so
+the agent does not filter by it. ``published_at`` is indexed because the agent asks
+for the last days.
 
 Point IDs are derived deterministically from the article link, so re-running
 ingestion updates existing points instead of duplicating them.
@@ -108,9 +109,9 @@ def ensure_collection(
     """
     Create ``news_chunks`` if absent, and verify its vector width if present.
 
-    A dimension mismatch is fatal rather than silently tolerated: mixing vectors
-    from two embedding backends in one collection produces retrieval results
-    that look plausible and are meaningless.
+    A dimension mismatch raises ``ValueError``: mixing vectors from two embedding
+    backends in one collection produces retrieval results that look plausible and
+    are meaningless.
     """
     from qdrant_client import models
 
@@ -125,12 +126,11 @@ def ensure_collection(
         info = client.get_collection(collection)
         existing_dim = info.config.params.vectors.size
         if existing_dim != dimension:
-            raise SystemExit(
-                f"\nCollection '{collection}' has {existing_dim}-dim vectors but the "
-                f"configured embedder produces {dimension}-dim.\n"
-                "Vectors from different embedding backends cannot share a "
-                "collection.\nRe-run with --recreate to rebuild it, or switch "
-                "EMBEDDING_BACKEND back.\n"
+            raise ValueError(
+                f"Collection '{collection}' has {existing_dim}-dim vectors but the "
+                f"configured embedder produces {dimension}-dim. Vectors from different "
+                "embedding backends cannot share a collection. Rebuild it with "
+                "scripts/ingest_news.py --recreate, or switch EMBEDDING_BACKEND back."
             )
         logger.info(
             "Collection %s already exists (%d points, %d-dim)",
@@ -148,7 +148,6 @@ def ensure_collection(
         ),
     )
 
-    # Indexed because search_news filters by symbol and orders by recency.
     client.create_payload_index(
         collection_name=collection,
         field_name="symbol",

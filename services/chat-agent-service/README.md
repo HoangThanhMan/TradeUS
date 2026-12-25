@@ -18,14 +18,15 @@ app/
   sources.py       numbers for articles, and cleaning of outside text
   guardrails.py    compares the figures and citations of an answer with the data
   tools.py         the three tools and their declarations
+  ingest.py        MongoDB collected_news -> embeddings -> Qdrant, every 5 minutes
   embeddings.py    Gemini and local embedding providers
   qdrant_store.py  news_chunks schema, upsert, top-k search
   health.py        dependency-aware health checks
   routes/          POST /chat (SSE), POST /chat/debug (JSON)
 scripts/
-  ingest_news.py   MongoDB collected_news -> embeddings -> Qdrant
+  ingest_news.py   the same indexing by hand, or a rebuild
   search_news.py   manual top-k query
-eval/              80 questions, frozen data, scoring rules and results
+eval/              questions, search queries, frozen data, scoring rules, results
 ```
 
 ## One turn
@@ -47,10 +48,16 @@ it has to answer with what it has. Tools of one round run at the same time.
 |---|---|
 | `get_market_snapshot(symbol)` | `prediction-service` `GET /market/snapshot` |
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` `GET /sentiments/symbol/{s}/average` |
-| `search_news(query, symbol?, limit?)` | Qdrant `news_chunks` top-k |
+| `search_news(query, days?, sort?, limit?)` | Qdrant `news_chunks` top-k |
 
 A tool never raises. A failure or a timeout comes back as `{"error": ...}`, so
 the model can say what is missing instead of the request failing.
+
+Similarity knows nothing about time: "latest news" used to return articles that
+were a month old. The model can therefore ask for the last `days` only, or for
+`sort=newest`, which returns the latest of the articles that match about as well
+as the best one. The prompt tells it the current date and to give the date of
+every article.
 
 ### Events
 
@@ -91,8 +98,9 @@ of the 15 answers without a lookup contained made-up figures, such as a price
 change or an RSI, and none of the 65 answers with one. So the text is held back
 until data was read or the answer is complete. If it states a figure that is not
 in the data, nobody gets to see it and the model is asked again, this time with an
-obligation to call a tool. Most of these answers are short refusals, so little
-streaming is lost.
+obligation to call a tool. In the next evaluation (`v3_fresh`) this happened to
+three drafts, and all three questions were answered with real data instead. Most
+answers without a lookup are short refusals, so little streaming is lost.
 
 Titles and summaries are written by strangers. Characters that people cannot see
 are removed, summaries end after 300 characters, only `http(s)` links are
@@ -157,10 +165,9 @@ pip install -r requirements.txt
 cp .env.example .env          # then set GEMINI_API_KEY and check JWT_SECRET
 
 docker compose -f ../../docker-compose.dev.yml up -d mongodb qdrant
-python -m scripts.ingest_news
-python -m scripts.search_news "ETF inflows" --symbol BTCUSDT
+python -m uvicorn app.main:app --port 8006      # also fills the news index
 
-python -m uvicorn app.main:app --port 8006
+python -m scripts.search_news "ETF inflows" --symbol BTCUSDT
 ```
 
 ### Without Docker or an API key
@@ -185,7 +192,7 @@ characters) an article *is* a chunk, so there is no sliding window.
 | | |
 |---|---|
 | Vector | article embedding, cosine distance |
-| `symbol` | trading pair (`BTCUSDT`), **keyword index** — the agent filters on it |
+| `symbol` | the feed the article came from (`BTCUSDT`), often about another coin too; the agent does not filter on it |
 | `published_at` | ISO-8601, **datetime index** — answers are time sensitive |
 | `title`, `link` | for citation |
 | `content`, `source` | so a hit can be quoted without a second MongoDB round trip |
@@ -214,17 +221,18 @@ The old index is only replaced once the first batch has its new vectors. Batches
 are paced to 80 articles a minute, because the free tier allows 100 texts and
 every question needs one.
 
-## Re-running ingestion
+## Keeping the index up to date
 
-Cheap and idempotent. Each point stores a fingerprint of its embedded text, so a
-second run embeds only new or edited articles:
+The service indexes new articles by itself, every `INGEST_INTERVAL_SECONDS` (300).
+A pass embeds only what is new or edited, because each point stores a fingerprint
+of its text. A failed pass, for example while MongoDB is down, is tried again at
+the next turn. `/health` shows the last success under `news_index`.
 
-```
-227 loaded, 0 embedded, 227 skipped
-```
+One replica is assumed: two would embed every new article twice. Set the interval
+to `0` in all but one of them.
 
-Use `--force` to re-embed everything anyway, `--recreate` to rebuild the
-collection from scratch.
+`python -m scripts.ingest_news` runs the same pass by hand. `--force` embeds
+everything again, `--recreate` rebuilds the collection from scratch.
 
 ## Tests
 
@@ -257,3 +265,18 @@ python -m eval.report v0_loop my_change             # prints a comparison
 The runner stays below 12 calls a minute, skips questions that already have an
 answer, and stops when the daily quota is used up; run it again to continue. An
 answer from the keyword fallback is retried, never scored.
+
+### Retrieval
+
+[`eval/retrieval_report.md`](eval/retrieval_report.md) compares four ways to find
+news on 53 labelled queries: embeddings, BM25 keywords, both merged, and both with
+a reranker. Embeddings alone already find almost every relevant article, so the
+service kept them and gained no second index. The same data led to two changes:
+the tool lost its filter by coin, which hid more than a third of the relevant
+articles, and the latest news is chosen by similarity first and date second.
+
+```bash
+pip install fastembed==0.10.0            # keywords and reranker, only for this test
+python -m eval.run_retrieval run         # needs Qdrant
+python -m eval.retrieval_report          # rewrites eval/retrieval_report.md
+```

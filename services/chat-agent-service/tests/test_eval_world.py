@@ -45,8 +45,8 @@ class TestFrozenData:
     def test_sentiment_without_articles(self, world):
         assert call("get_sentiment_summary", symbol="BTCUSDT")["sample_count"] == 0
 
-    def test_news_search_ranks_and_filters(self, world):
-        found = call("search_news", query="solana", symbol="SOLUSDT")
+    def test_news_search_ranks_the_frozen_articles(self, world):
+        found = call("search_news", query="solana", limit=2)
         assert [hit["link"] for hit in found["results"]] == [
             "https://example.com/new",
             "https://example.com/old",

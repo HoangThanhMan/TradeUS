@@ -1,0 +1,59 @@
+{"id": "q01", "query": "Strategy new bitcoin purchase", "split": "test", "origin": "written", "symbol": null, "relevant": ["n112", "n113", "n118", "n193", "n262"], "label_source": "llm_draft"}
+{"id": "q02", "query": "cross-chain protocol lost bitcoin in an attack", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n124"], "label_source": "llm_draft"}
+{"id": "q03", "query": "tokenized funds on Solana", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n255", "n307", "n340", "n344"], "label_source": "llm_draft"}
+{"id": "q04", "query": "Russian bank bitcoin trading app", "split": "dev", "origin": "agent", "symbol": "BTCUSDT", "relevant": ["n016"], "label_source": "llm_draft"}
+{"id": "q05", "query": "El Salvador bitcoin purchases", "split": "test", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q06", "query": "Bitmine controls percent ethereum supply", "split": "dev", "origin": "agent", "symbol": "ETHUSDT", "relevant": ["n005", "n071"], "label_source": "llm_draft"}
+{"id": "q07", "query": "Solana holdings sold repay debt company", "split": "test", "origin": "agent", "symbol": "SOLUSDT", "relevant": ["n015"], "label_source": "llm_draft"}
+{"id": "q08", "query": "stolen government crypto used to launch a meme coin", "split": "test", "origin": "written", "symbol": null, "relevant": ["n308", "n333", "n366"], "label_source": "llm_draft"}
+{"id": "q09", "query": "paying for coffee and burgers with bitcoin", "split": "test", "origin": "written", "symbol": null, "relevant": ["n141", "n145", "n370"], "label_source": "llm_draft"}
+{"id": "q10", "query": "Bitcoin mining difficulty", "split": "dev", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q11", "query": "miners selling below production cost", "split": "test", "origin": "written", "symbol": null, "relevant": ["n146"], "label_source": "llm_draft"}
+{"id": "q12", "query": "XRP Ledger quantum protection", "split": "dev", "origin": "agent", "symbol": "XRPUSDT", "relevant": ["n022", "n159"], "label_source": "llm_draft"}
+{"id": "q13", "query": "Fidelity stablecoin launch", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n299", "n305", "n306", "n329", "n341", "n342"], "label_source": "llm_draft"}
+{"id": "q14", "query": "XRP Japanese exchange listing new trading pair", "split": "test", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q15", "query": "Ripple treasury platform for companies", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n312", "n336", "n346", "n395"], "label_source": "llm_draft"}
+{"id": "q16", "query": "best pho restaurant in Hanoi", "split": "test", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q17", "query": "US state buying bitcoin for its reserves", "split": "test", "origin": "written", "symbol": null, "relevant": ["n320", "n360"], "label_source": "llm_draft"}
+{"id": "q18", "query": "Ripple and Coinbase disagree about the CLARITY Act", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n394", "n397"], "label_source": "llm_draft"}
+{"id": "q19", "query": "national trust bank charter for a crypto company", "split": "test", "origin": "written", "symbol": null, "relevant": ["n012", "n104", "n338"], "label_source": "llm_draft"}
+{"id": "q20", "query": "Ethereum Glamsterdam upgrade", "split": "dev", "origin": "agent", "symbol": "ETHUSDT", "relevant": ["n110"], "label_source": "llm_draft"}
+{"id": "q21", "query": "DNS hijack of a crypto bridge", "split": "test", "origin": "written", "symbol": null, "relevant": ["n183"], "label_source": "llm_draft"}
+{"id": "q22", "query": "XRP hack network closed shut down", "split": "test", "origin": "agent", "symbol": "XRPUSDT", "relevant": ["n007"], "label_source": "llm_draft"}
+{"id": "q23", "query": "Ethereum Foundation security and artificial intelligence", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n062", "n090"], "label_source": "llm_draft"}
+{"id": "q24", "query": "company sells bitcoin to pay back a loan", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n212"], "label_source": "llm_draft"}
+{"id": "q25", "query": "Litecoin halving", "split": "dev", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q26", "query": "Cardano Solana bridge", "split": "dev", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q27", "query": "Bitcoin drop below 60000 November", "split": "dev", "origin": "agent", "symbol": "BTCUSDT", "relevant": ["n042", "n074", "n087", "n089", "n134", "n143", "n157", "n166"], "label_source": "llm_draft"}
+{"id": "q28", "query": "whale tracker large transaction bitcoin in the last hour", "split": "dev", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q29", "query": "bitcoin miners moving into AI data centers", "split": "test", "origin": "written", "symbol": null, "relevant": ["n207", "n229", "n254", "n263", "n295", "n296", "n350"], "label_source": "llm_draft"}
+{"id": "q30", "query": "crypto derivatives for customers outside the US", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n174"], "label_source": "llm_draft"}
+{"id": "q31", "query": "MSCI index removal companies", "split": "test", "origin": "agent", "symbol": "BTCUSDT", "relevant": ["n153"], "label_source": "llm_draft"}
+{"id": "q32", "query": "BNB exchange traded fund filing", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n386", "n387"], "label_source": "llm_draft"}
+{"id": "q33", "query": "central bank digital currency Federal Reserve", "split": "test", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q34", "query": "quantum computers and Satoshi's coins", "split": "test", "origin": "written", "symbol": null, "relevant": ["n000", "n001", "n008"], "label_source": "llm_draft"}
+{"id": "q35", "query": "Ethereum staking exit queue", "split": "dev", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q36", "query": "Tether gold allocation", "split": "test", "origin": "written", "symbol": null, "relevant": ["n298", "n322", "n343"], "label_source": "llm_draft"}
+{"id": "q37", "query": "MegaETH mainnet launch date", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n239", "n290", "n303"], "label_source": "llm_draft"}
+{"id": "q38", "query": "Charles Schwab XRP", "split": "test", "origin": "agent", "symbol": "XRPUSDT", "relevant": ["n032"], "label_source": "llm_draft"}
+{"id": "q39", "query": "Binance KGI Financial", "split": "test", "origin": "agent", "symbol": "BNBUSDT", "relevant": ["n028", "n033"], "label_source": "llm_draft"}
+{"id": "q40", "query": "Binance blamed for the October crash", "split": "test", "origin": "written", "symbol": null, "relevant": ["n180", "n259", "n315"], "label_source": "llm_draft"}
+{"id": "q41", "query": "Nvidia CEO return effect on bitcoin", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n040", "n074", "n078", "n087"], "label_source": "llm_draft"}
+{"id": "q42", "query": "Champions League results", "split": "dev", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q43", "query": "NFT platforms and blockchain games closing", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n086", "n265", "n375", "n404"], "label_source": "llm_draft"}
+{"id": "q44", "query": "fewer Solana validators decentralization", "split": "test", "origin": "written", "symbol": null, "relevant": ["n275"], "label_source": "llm_draft"}
+{"id": "q45", "query": "Ansem wallet", "split": "dev", "origin": "agent", "symbol": "SOLUSDT", "relevant": ["n047", "n054", "n061", "n076"], "label_source": "llm_draft"}
+{"id": "q46", "query": "Vitalik Buterin prediction market profits", "split": "dev", "origin": "written", "symbol": null, "relevant": ["n327", "n359"], "label_source": "llm_draft"}
+{"id": "q47", "query": "Butter Network exploit", "split": "test", "origin": "agent", "symbol": "ETHUSDT", "relevant": ["n021"], "label_source": "llm_draft"}
+{"id": "q48", "query": "CFTC crypto rules exchanges", "split": "test", "origin": "agent", "symbol": "BTCUSDT", "relevant": ["n051", "n055", "n056", "n077", "n092"], "label_source": "llm_draft"}
+{"id": "q49", "query": "BNB Chain wallet maintenance upgrade", "split": "test", "origin": "agent", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q50", "query": "stablecoin supply shrinking money leaving crypto", "split": "test", "origin": "written", "symbol": null, "relevant": ["n363"], "label_source": "llm_draft"}
+{"id": "q51", "query": "US spot bitcoin ETFs outflow late November", "split": "dev", "origin": "agent", "symbol": "BTCUSDT", "relevant": ["n042", "n080", "n096"], "label_source": "llm_draft"}
+{"id": "q52", "query": "exchange credited users with bitcoin by mistake", "split": "test", "origin": "written", "symbol": null, "relevant": ["n213"], "label_source": "llm_draft"}
+{"id": "q53", "query": "Kraken IPO date", "split": "test", "origin": "written", "symbol": null, "relevant": [], "label_source": "llm_draft"}
+{"id": "q54", "query": "Bitcoin news", "split": "broad", "origin": "agent", "symbol": null, "relevant": [], "label_source": null}
+{"id": "q55", "query": "Ethereum news", "split": "broad", "origin": "agent", "symbol": null, "relevant": [], "label_source": null}
+{"id": "q56", "query": "XRP news", "split": "broad", "origin": "agent", "symbol": null, "relevant": [], "label_source": null}
+{"id": "q57", "query": "Solana news", "split": "broad", "origin": "agent", "symbol": null, "relevant": [], "label_source": null}
+{"id": "q58", "query": "BNB news", "split": "broad", "origin": "written", "symbol": null, "relevant": [], "label_source": null}
+{"id": "q59", "query": "crypto market news today", "split": "broad", "origin": "written", "symbol": null, "relevant": [], "label_source": null}

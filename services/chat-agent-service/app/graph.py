@@ -26,6 +26,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 
+from app import clock
 from app.config import settings
 from app.guardrails import Grounding, check_answer
 from app.llm import Final, LLMClient, LLMUnavailable
@@ -109,7 +110,7 @@ def build_graph(
             tool_use = "required" if nothing_read and turn.must_look_up else "auto"
         stream = llm.stream(
             _shown(state)[0],
-            system=build_system_prompt(turn.symbol, turn.current_price),
+            system=build_system_prompt(turn.symbol, turn.current_price, clock.utc_now()),
             tool_use=tool_use,
         )
         try:
@@ -231,7 +232,10 @@ def _compare(text: str, state: ChatState, turn: Turn) -> Grounding:
     return check_answer(
         text,
         _questions(contents),
-        [*_tool_results(contents), {"arguments": {}, "result": turn.current_price}],
+        [
+            *_tool_results(contents),
+            {"arguments": {}, "result": [turn.current_price, clock.utc_now()]},
+        ],
         Sources(sources).numbers,
     )
 
