@@ -247,19 +247,32 @@ class TestSearchNews:
 
     def test_the_newest_of_the_relevant_articles_come_first(self, index):
         """Similarity alone put month-old news on top of today's."""
-        chunk = NewsChunk("https://x.com/3", "ETF record", "Up.", "BTCUSDT", "2026-12-25", "y")
-        upsert_chunks(index, settings.qdrant_collection, [chunk], [[0.9, 0.5]])
+        chunks = [
+            NewsChunk("https://x.com/3", "ETF record", "Up.", "BTCUSDT", "2026-12-25", "y"),
+            NewsChunk("https://x.com/4", "Burger chain", "Fries.", "BTCUSDT", "2026-12-26", "y"),
+        ]
+        vectors = [[0.97, 0.3], [0.7, 0.7]]
+        upsert_chunks(index, settings.qdrant_collection, chunks, vectors)
 
         def titles(**options):
             return [a["title"] for a in run(tools.search_news("etf", **options))["results"]]
 
         assert titles(limit=2) == ["ETF inflows", "ETF record"]
+        # The burger chain is the latest article, but not about ETFs.
         assert titles(limit=2, sort="newest") == ["ETF record", "ETF inflows"]
 
-    def test_can_be_limited_to_one_pair(self, index):
-        result = run(tools.search_news("etf", symbol="sol"))
+    def test_finds_an_article_filed_under_another_coin(self, index):
+        """
+        The feed of one coin carries news about others. Filtering by coin lost a
+        third of the relevant articles, so the tool does not offer it.
+        """
+        declared = next(d for d in tools.TOOL_DECLARATIONS if d["name"] == "search_news")
 
-        assert [a["title"] for a in result["results"]] == ["Solana outage"]
+        assert "symbol" not in declared["parameters"]["properties"]
+        assert {a["title"] for a in run(tools.search_news("etf"))["results"]} == {
+            "ETF inflows",
+            "Solana outage",
+        }
 
     def test_outside_text_is_cleaned(self, index):
         chunk = NewsChunk(
@@ -392,6 +405,11 @@ class TestPlanner:
     )
     def test_vietnamese_questions(self, message, tool):
         assert tool in {call["name"] for call in plan_tools(message, "BTCUSDT")}
+
+    def test_the_news_query_names_the_coin(self):
+        """The question often does not: "any news?" next to the ETH chart."""
+        [news] = plan_tools("any news?", "ETHUSDT")
+        assert news["args"] == {"query": "ETH any news?"}
 
     def test_combined_question_fires_all_three(self):
         """The Sprint 3 demo question must exercise every tool."""

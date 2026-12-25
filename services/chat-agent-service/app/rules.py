@@ -50,9 +50,8 @@ def plan_tools(message: str, symbol: str) -> list[dict[str, Any]]:
     if any(word in lowered for word in SENTIMENT_WORDS):
         planned.append({"name": "get_sentiment_summary", "args": {"symbol": symbol}})
 
-    planned.append(
-        {"name": "search_news", "args": {"query": message, "symbol": symbol}}
-    )
+    coin = symbol.removesuffix("USDT")
+    planned.append({"name": "search_news", "args": {"query": f"{coin} {message}"}})
     return planned
 
 

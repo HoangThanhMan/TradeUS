@@ -10,8 +10,9 @@ One point per article:
   ``content`` and ``source`` so a retrieved hit can be quoted without a second
   round trip to MongoDB
 
-``symbol`` and ``published_at`` get payload indexes because the agent's
-``search_news`` tool filters on symbol and the answers are time sensitive.
+``symbol`` is the feed an article came from, which is often about another coin, so
+the agent does not filter by it. ``published_at`` is indexed because the agent asks
+for the last days.
 
 Point IDs are derived deterministically from the article link, so re-running
 ingestion updates existing points instead of duplicating them.
@@ -147,7 +148,6 @@ def ensure_collection(
         ),
     )
 
-    # Indexed because search_news filters by symbol and orders by recency.
     client.create_payload_index(
         collection_name=collection,
         field_name="symbol",

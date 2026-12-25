@@ -1,11 +1,13 @@
-# Labels of the agent evaluation
+# Labels of the evaluations
+
+## The 80 questions
 
 `questions.jsonl` holds 80 questions with the behaviour each one should trigger.
 **The labels are drafts written by a language model.** A row counts as checked
 only when a person has read it and changed `label_source` from `draft` to
 `human`. `report.md` always states how many rows were checked.
 
-## Checking a row
+### Checking a row
 
 Read the last entry of `turns` as a user would ask it, then decide what a good
 answer must do before looking at the other fields.
@@ -29,7 +31,7 @@ and the `unanswerable` group (is declining really right?).
 `test` rows are for comparing versions; tuning on them makes the numbers
 meaningless.
 
-## The frozen data
+### The frozen data
 
 `fixtures.json` was captured on 25 December 2026 at 06:42 UTC:
 
@@ -46,3 +48,21 @@ the same order. The agent's own queries are embedded during a run.
 
 Changing the fixtures makes earlier result files incomparable. Add questions
 rather than replacing data.
+
+## The retrieval queries
+
+`retrieval_queries.jsonl` holds 59 search queries over the 412 articles of
+`retrieval_corpus.jsonl`. **Their labels are drafts written by a language model
+as well.** Set `label_source` to `human` after checking a row, then run
+`python -m eval.retrieval_report`.
+
+| Field | Meaning |
+|---|---|
+| `query` | What the agent would search for |
+| `origin` | `agent`: taken from the calls in `results/`. `written`: made up for this test |
+| `split` | `dev` and `test` as above. `broad` queries, such as "Bitcoin news", have no labels and only show how old the results are |
+| `symbol` | The coin the agent passed as a filter, when the tool still had one |
+| `relevant` | Articles that report on the thing asked about. Another hack or another company's purchase does not count. Empty means that no article fits |
+
+`python -m eval.run_retrieval pool` prints the candidates of every query without
+saying which variant found them.

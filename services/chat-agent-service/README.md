@@ -26,7 +26,7 @@ app/
 scripts/
   ingest_news.py   the same indexing by hand, or a rebuild
   search_news.py   manual top-k query
-eval/              80 questions, frozen data, scoring rules and results
+eval/              questions, search queries, frozen data, scoring rules, results
 ```
 
 ## One turn
@@ -48,15 +48,16 @@ it has to answer with what it has. Tools of one round run at the same time.
 |---|---|
 | `get_market_snapshot(symbol)` | `prediction-service` `GET /market/snapshot` |
 | `get_sentiment_summary(symbol, days?)` | `sentiment-service` `GET /sentiments/symbol/{s}/average` |
-| `search_news(query, symbol?, days?, sort?, limit?)` | Qdrant `news_chunks` top-k |
+| `search_news(query, days?, sort?, limit?)` | Qdrant `news_chunks` top-k |
 
 A tool never raises. A failure or a timeout comes back as `{"error": ...}`, so
 the model can say what is missing instead of the request failing.
 
 Similarity knows nothing about time: "latest news" used to return articles that
 were a month old. The model can therefore ask for the last `days` only, or for
-`sort=newest`, which takes the 30 most relevant articles and returns the latest of
-them. The prompt tells it the current date and to give the date of every article.
+`sort=newest`, which returns the latest of the articles that match about as well
+as the best one. The prompt tells it the current date and to give the date of
+every article.
 
 ### Events
 
@@ -190,7 +191,7 @@ characters) an article *is* a chunk, so there is no sliding window.
 | | |
 |---|---|
 | Vector | article embedding, cosine distance |
-| `symbol` | trading pair (`BTCUSDT`), **keyword index** — the agent filters on it |
+| `symbol` | the feed the article came from (`BTCUSDT`), often about another coin too; the agent does not filter on it |
 | `published_at` | ISO-8601, **datetime index** — answers are time sensitive |
 | `title`, `link` | for citation |
 | `content`, `source` | so a hit can be quoted without a second MongoDB round trip |
@@ -263,3 +264,18 @@ python -m eval.report v0_loop my_change             # prints a comparison
 The runner stays below 12 calls a minute, skips questions that already have an
 answer, and stops when the daily quota is used up; run it again to continue. An
 answer from the keyword fallback is retried, never scored.
+
+### Retrieval
+
+[`eval/retrieval_report.md`](eval/retrieval_report.md) compares four ways to find
+news on 53 labelled queries: embeddings, BM25 keywords, both merged, and both with
+a reranker. Embeddings alone already find almost every relevant article, so the
+service kept them and gained no second index. The same data led to two changes:
+the tool lost its filter by coin, which hid more than a third of the relevant
+articles, and the latest news is chosen by similarity first and date second.
+
+```bash
+pip install fastembed==0.10.0            # keywords and reranker, only for this test
+python -m eval.run_retrieval run         # needs Qdrant
+python -m eval.retrieval_report          # rewrites eval/retrieval_report.md
+```

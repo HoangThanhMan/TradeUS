@@ -22,9 +22,9 @@ project or an event.
 alone needs no news; "why did it move" needs the snapshot and the news.
 - Market and sentiment data exist for {coins}, not only for the open chart. For \
 any other coin, say that TradeUS has no data for it.
-- Write search queries in English, because the articles are in English. When the \
-results do not answer the question, search once more with other words and without \
-a symbol. Then say that you found nothing about it.
+- Write search queries in English, because the articles are in English, and name \
+the coin. When the results do not answer the question, search once more with other \
+words. Then say that you found nothing about it.
 - For the latest news, sort by newest. For today or this week, set days.
 
 Answering

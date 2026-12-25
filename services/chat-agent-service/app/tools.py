@@ -42,8 +42,11 @@ from app.traces import AgentTrace, ToolCallRecord
 
 logger = logging.getLogger(__name__)
 
-# How many relevant articles ``sort="newest"`` puts in order of their date.
-NEWEST_OF = 30
+# ``sort="newest"`` puts articles in order of date when they match about as well as the
+# best one. Taking simply the 30 best matches lost most of the relevant ones, see
+# eval/retrieval_report.md. The margin belongs to the scores of gemini-embedding-001.
+NEWEST_MARGIN = 0.05
+NEWEST_CANDIDATES = 100
 
 # Gemini function-calling declarations. Kept as plain dicts rather than SDK
 # objects so they can be unit-tested and logged without importing the SDK.
@@ -94,22 +97,17 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
         "name": "search_news",
         "description": (
             "Search crypto news articles by meaning and return the most relevant "
-            "ones, each with a number to cite it by. Use this whenever the answer "
-            "should reference actual news, or the user asks what is happening or why "
-            "something moved."
+            "ones with their dates. Use this whenever the answer should reference "
+            "actual news, or the user asks what is happening or why something moved."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "What to search for, in English",
-                },
-                "symbol": {
-                    "type": "string",
                     "description": (
-                        "Only articles collected for this trading pair. Leave it out "
-                        "to search all articles."
+                        "What to search for, in English. Name the coin when the "
+                        "question is about one."
                     ),
                 },
                 "days": {
@@ -221,14 +219,12 @@ async def get_sentiment_summary(symbol: str, days: int = 7) -> dict[str, Any]:
 
 async def search_news(
     query: str,
-    symbol: str | None = None,
     days: int | None = None,
     sort: str = "relevance",
     limit: int = 5,
 ) -> dict[str, Any]:
     """Semantic search over the Qdrant ``news_chunks`` collection."""
     limit = max(1, min(int(limit or 5), 10))
-    normalised = normalise_symbol(symbol) if symbol else None
     published_after = None
     if days:
         published_after = clock.utc_now() - timedelta(days=max(1, min(int(days), 90)))
@@ -245,8 +241,7 @@ async def search_news(
             client,
             settings.qdrant_collection,
             await embedder.embed_query(query),
-            limit=NEWEST_OF if sort == "newest" else limit,
-            symbol=normalised,
+            limit=NEWEST_CANDIDATES if sort == "newest" else limit,
             published_after=published_after,
         )
     except Exception as exc:  # noqa: BLE001 - tools must degrade, not raise
@@ -255,12 +250,11 @@ async def search_news(
         return {"error": f"news search unavailable: {type(exc).__name__}", "results": []}
 
     if sort == "newest":
-        hits = sorted(hits, key=lambda hit: hit["published_at"], reverse=True)[:limit]
+        hits = newest_first(hits)[:limit]
     articles = [
         {
             "title": clean_text(hit["title"], 200),
             "link": hit["link"],
-            "symbol": hit["symbol"],
             "published_at": hit["published_at"],
             "summary": clean_text(hit.get("content") or "", 300),
             "relevance": round(hit["score"], 3),
@@ -268,7 +262,14 @@ async def search_news(
         for hit in hits
         if is_web_link(hit["link"])
     ]
-    return {"query": query, "symbol": normalised, "count": len(articles), "results": articles}
+    return {"query": query, "count": len(articles), "results": articles}
+
+
+def newest_first(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The articles that match about as well as the best one, latest first."""
+    best = max((hit["score"] for hit in hits), default=0)
+    close = [hit for hit in hits if hit["score"] >= best - NEWEST_MARGIN]
+    return sorted(close, key=lambda hit: hit["published_at"], reverse=True)
 
 
 # ---------------------------------------------------------------------------
