@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Hermetic tests only: no database, broker, API key or model download.
+  python:
+    name: python (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # `lint` lists the paths that are already clean. The rest of these
+        # services carries old findings; add paths here as they get fixed.
+        include:
+          - service: chat-agent-service
+            lint: app scripts tests
+            tests: tests
+          - service: sentiment-service
+            lint: app/ml eval training tests/test_local_backend.py
+            tests: tests
+          - service: prediction-service
+            lint: app/ml/evaluate.py app/ml/indicators.py tests/test_indicators.py
+            # The other tests import the model, which needs torch.
+            tests: tests/test_indicators.py
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: services/${{ matrix.service }}/requirements.txt
+
+      - name: Install
+        # torch is left out to keep the job fast; tests that need it skip themselves.
+        run: |
+          grep -v '^torch' requirements.txt > "$RUNNER_TEMP/requirements.txt"
+          pip install -r "$RUNNER_TEMP/requirements.txt" -e ../../packages/py-common pytest pytest-asyncio ruff
+
+      - name: Lint
+        run: ruff check ${{ matrix.lint }}
+
+      - name: Test
+        run: python -m pytest ${{ matrix.tests }} -q
+
+  node:
+    name: node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+
+      # Turbo builds the shared packages each workspace depends on first.
+      - name: Test
+        run: npm test
+
+      - name: Build services
+        run: npx turbo run build --filter=!web
+
+      - name: Typecheck web
+        working-directory: apps/web
+        run: npx tsc --noEmit
+
+  compose:
+    name: compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate the dev and prod files
+        run: |
+          docker compose -f docker-compose.dev.yml config -q
+          sed 's/^\([A-Z_]*\)=$/\1=placeholder/' .env.example > .env
+          docker compose -f docker-compose.dev.yml -f docker-compose.prod.yml config -q
