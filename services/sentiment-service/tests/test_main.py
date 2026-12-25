@@ -52,6 +52,16 @@ class TestRootEndpoints:
         assert "features" in data
         assert "endpoints" in data
 
+    def test_info_does_not_claim_a_mock_reddit_source(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without credentials nothing is collected from Reddit, not even mock posts."""
+        monkeypatch.setattr(settings, "reddit_client_id", "")
+
+        features = client.get("/info").json()["features"]
+
+        assert features["reddit_collector"] == "not configured"
+
 
 class TestHealthEndpoints:
     """Tests for health check endpoints."""

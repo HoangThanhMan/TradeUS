@@ -197,7 +197,7 @@ async def info() -> dict[str, Any]:
             "sentiment_analysis": "active",
             "llm_provider": "gemini" if not settings.use_mock_llm else "mock",
             "database": "mongodb",
-            "reddit_collector": "configured" if reddit_configured else "mock",
+            "reddit_collector": "configured" if reddit_configured else "not configured",
             "yahoo_collector": "active",
         },
         "status": {
