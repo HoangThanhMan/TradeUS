@@ -105,3 +105,22 @@ class TestHealthEndpoints:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "alive"
+
+
+class TestSentimentBackendReport:
+    """/health says who will answer, including when nobody can."""
+
+    @pytest.mark.parametrize(
+        "mock,key,expected",
+        [(True, "", "mock"), (False, "a-key", "gemini"), (False, "", "none")],
+    )
+    def test_effective_backend(
+        self, client: TestClient, dependencies, monkeypatch, mock, key, expected
+    ) -> None:
+        monkeypatch.setattr(settings, "use_mock_llm", mock)
+        monkeypatch.setattr(settings, "gemini_api_key", key)
+        monkeypatch.setattr(settings, "sentiment_backend", "gemini")
+
+        backend = client.get("/health").json()["sentiment_backend"]
+
+        assert backend["effective"] == expected

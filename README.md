@@ -329,21 +329,21 @@ Ports are the ones published by `docker-compose.dev.yml`.
 
 Two interchangeable backends sit behind one API, selected with `SENTIMENT_BACKEND`:
 
-- **`gemini`** *(default)* — Gemini classifies each article into one of six emotions (Optimism, Greed, Excitement, Fear, Anger, Pessimism), assigns a continuous score in `[-1, +1]`, and for high-volatility news identifies the affected trading pairs. Every stored document records which backend produced it, so an API outage can never be mistaken for a healthy pipeline.
+- **`gemini`** *(default)* — Gemini classifies each article into one of six emotions (Optimism, Greed, Excitement, Fear, Anger, Pessimism), assigns a continuous score in `[-1, +1]`, and for high-volatility news identifies the affected trading pairs. When Gemini fails, the article stays unscored and is retried later; no substitute score is stored. Every stored document records which backend produced it.
 - **`local`** — a RoBERTa encoder on CPU: no API key, no marginal cost, ~5x faster. Set `LOCAL_MODEL_VARIANT` to pick between two variants.
 
 #### The RoBERTa fine-tune
 
 `training/train_distill.py` distils the labels stored by the live pipeline into a small encoder — LoRA (rank 16, alpha 32, targeting `query`/`value`) over `mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis`, with two heads trained jointly: MSE on the sentiment score and CrossEntropy on the emotion class.
 
-**The result is negative, and the untrained checkpoint is the variant worth using.** All three systems below scored the same 50 hand-labelled articles:
+**The result is negative, and the untrained checkpoint is the variant worth using.** All three systems below scored the same 50 hand-labelled articles. The Gemini key was suspended at the time, so there is no Gemini number yet:
 
-| | `local` / `base`<br>(no training) | `local` / `student`<br>(LoRA fine-tune) | `gemini` path |
+| | `local` / `base`<br>(no training) | `local` / `student`<br>(LoRA fine-tune) | Keyword fallback<br>(now removed) |
 |---|---|---|---|
 | Sentiment-bucket accuracy | **66.0%** | 58.0% | 56.0% |
 | Emotion accuracy | n/a *(3-class)* | 28.0% | 24.0% |
 | Mean latency / article | ~41 ms | 41 ms | 229 ms |
-| Marginal cost / 1k articles | $0 | $0 | ~1350 input tokens each |
+| Marginal cost / 1k articles | $0 | $0 | $0 |
 
 *(Majority-class floor: 36.0%. None of the 50 evaluation articles appear in the 140 training or 36 validation rows.)*
 

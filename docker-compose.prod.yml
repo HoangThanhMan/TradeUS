@@ -108,7 +108,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Google gỡ model khá thường xuyên (gemini-1.5-flash và gemini-2.0-flash
       # đều đã biến mất). Để ở đây để đổi được mà không phải build lại image.
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
       SENTIMENT_BACKEND: ${SENTIMENT_BACKEND:-gemini}
       LOCAL_MODEL_VARIANT: ${LOCAL_MODEL_VARIANT:-base}
       REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}

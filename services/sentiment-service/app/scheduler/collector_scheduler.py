@@ -173,13 +173,11 @@ class CollectorScheduler:
                 time_filter="day",
             )
             
-            # Analyze if requested and new items were collected
-            if analyze_immediately and result.new_count > 0:
-                analyzed_count = await self._analyze_collected_news(
-                    DataSourceType.REDDIT,
-                    result.new_count
+            # Also without new items: earlier ones may still be waiting for a score
+            if analyze_immediately:
+                result.analyzed_count = await self._analyze_pending(
+                    DataSourceType.REDDIT
                 )
-                result.analyzed_count = analyzed_count
             
             logger.info(
                 f"Reddit collection: {result.collected_count} collected, "
@@ -213,13 +211,11 @@ class CollectorScheduler:
                 limit=limit,
             )
             
-            # Analyze if requested and new items were collected
-            if analyze_immediately and result.new_count > 0:
-                analyzed_count = await self._analyze_collected_news(
-                    DataSourceType.YAHOO,
-                    result.new_count
+            # Also without new items: earlier ones may still be waiting for a score
+            if analyze_immediately:
+                result.analyzed_count = await self._analyze_pending(
+                    DataSourceType.YAHOO
                 )
-                result.analyzed_count = analyzed_count
             
             logger.info(
                 f"Yahoo collection: {result.collected_count} collected, "
@@ -239,125 +235,15 @@ class CollectorScheduler:
                 duration_seconds=0.0
             )
     
-    async def _analyze_collected_news(
-        self,
-        source: DataSourceType,
-        limit: int
-    ) -> int:
-        """
-        Analyze recently collected news items.
-        
-        Args:
-            source: Source type to filter by.
-            limit: Maximum items to analyze.
-            
-        Returns:
-            Number of items successfully analyzed.
-        """
-        from app.database import Database
-        from app.services.sentiment_service import SentimentService
-        from app.models.schemas import NewsInput
-        
+    async def _analyze_pending(self, source: DataSourceType) -> int:
+        """Score waiting articles; a failure here must not lose the collection."""
+        from app.services.pending_analysis import analyze_pending
+
         try:
-            collection = Database.get_collection("collected_news")
-            sentiment_service = SentimentService()
-            analyzed_count = 0
-            
-            # Find unanalyzed news from this source
-            cursor = collection.find({
-                "source": source.value,
-                "analyzed": False
-            }).sort("collected_at", -1).limit(limit)
-            
-            async for doc in cursor:
-                try:
-                    # Extract symbol hint from metadata if available
-                    metadata = doc.get("metadata", {})
-                    raw_symbol = metadata.get("symbol", None)
-                    
-                    # Convert Yahoo symbol format (BTC-USD) to TradeUS format (BTCUSDT)
-                    symbol_hint = None
-                    if raw_symbol:
-                        symbol_hint = self._convert_yahoo_symbol(raw_symbol)
-                    
-                    news_input = NewsInput(
-                        title=doc["title"],
-                        content=doc["content"],
-                        link=doc["link"],
-                        published_date=doc["published_at"],
-                        symbol_hint=symbol_hint,
-                    )
-                    
-                    # Analyze sentiment
-                    result = await sentiment_service.analyze_and_save(news_input)
-                    
-                    # Mark as analyzed
-                    await collection.update_one(
-                        {"_id": doc["_id"]},
-                        {
-                            "$set": {
-                                "analyzed": True,
-                                "sentiment_id": result.id
-                            }
-                        }
-                    )
-                    
-                    analyzed_count += 1
-                    
-                    # Publish to RabbitMQ
-                    await self._publish_sentiment_result(result)
-                    
-                except Exception as e:
-                    logger.error(f"Error analyzing news {doc.get('_id')}: {e}")
-                    continue
-            
-            return analyzed_count
-            
+            return await analyze_pending(source, settings.analysis_batch_size)
         except Exception as e:
-            logger.error(f"Error in analyze_collected_news: {e}")
+            logger.error(f"Error analyzing pending news: {e}")
             return 0
-    
-    async def _publish_sentiment_result(self, result) -> None:
-        """Publish sentiment analysis result to RabbitMQ."""
-        if not settings.enable_rabbitmq:
-            return
-            
-        try:
-            from app.rabbitmq import get_publisher
-            
-            publisher = await get_publisher()
-            await publisher.publish_sentiment_result(
-                sentiment_id=result.id,
-                symbol=result.symbol,
-                sentiment=result.sentiment,
-                emotion=result.emotion,
-                reason=result.reason,
-                title=result.title,
-                link=result.link,
-                published=result.published,
-            )
-        except Exception as e:
-            logger.error(f"Error publishing sentiment result: {e}")
-    
-    @staticmethod
-    def _convert_yahoo_symbol(yahoo_symbol: str) -> str:
-        """Convert Yahoo Finance symbol (e.g., BTC-USD) to TradeUS format (e.g., BTCUSDT)."""
-        symbol_map = {
-            "BTC-USD": "BTCUSDT",
-            "ETH-USD": "ETHUSDT",
-            "BNB-USD": "BNBUSDT",
-            "SOL-USD": "SOLUSDT",
-            "XRP-USD": "XRPUSDT",
-            "ADA-USD": "ADAUSDT",
-            "DOGE-USD": "DOGEUSDT",
-            "DOT-USD": "DOTUSDT",
-            "MATIC-USD": "MATICUSDT",
-            "AVAX-USD": "AVAXUSDT",
-        }
-        upper = yahoo_symbol.upper()
-        if upper in symbol_map:
-            return symbol_map[upper]
-        return upper.replace("-", "").replace("USD", "USDT")
 
     async def _publish_collection_result(self, result: CollectionResult) -> None:
         """Publish collection result to RabbitMQ for monitoring."""

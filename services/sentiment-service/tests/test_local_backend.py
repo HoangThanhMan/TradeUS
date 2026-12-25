@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.models.schemas import EmotionType, NewsInput, SentimentAnalysisResult
+from app.services.gemini_client import SentimentUnavailable
 from app.services.sentiment_service import SentimentService
 
 try:  # pragma: no cover - availability depends on the install
@@ -46,7 +47,6 @@ def bare_service():
     """A SentimentService with no repository — only the analysis path is used."""
     service = SentimentService.__new__(SentimentService)
     service.repository = None
-    service._gemini_model = None
     return service
 
 
@@ -164,8 +164,8 @@ class TestBackendRouting:
 
         assert result.backend == "local:base"
 
-    def test_local_failure_without_key_degrades_to_mock(self, monkeypatch):
-        """With no key and a broken local model, the service still answers."""
+    def test_local_failure_without_key_is_unavailable(self, monkeypatch):
+        """With no key and a broken local model there is no score to give."""
         from app.config import settings
 
         monkeypatch.setattr(settings, "use_mock_llm", False)
@@ -179,9 +179,8 @@ class TestBackendRouting:
 
         monkeypatch.setattr(service, "_local_sentiment_analysis", broken_local)
 
-        result = asyncio.run(service._analyze_sentiment(make_news()))
-
-        assert result.backend == "mock"
+        with pytest.raises(SentimentUnavailable):
+            asyncio.run(service._analyze_sentiment(make_news()))
 
     def test_gemini_is_the_default_backend(self):
         """The switch must default to the pre-existing behaviour."""

@@ -10,10 +10,22 @@ from typing import Any, Optional
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorCollection
 
+from app.config import settings
 from app.database import Database
 from app.models.schemas import SentimentDocument, SentimentResponse
 
 logger = logging.getLogger(__name__)
+
+# Keyword scores, and records from before the backend was stored. None also
+# matches a missing field.
+NOT_REAL_BACKENDS = [None, "mock"]
+
+
+def _real_scores() -> dict[str, Any]:
+    """Filter out keyword scores, unless mock mode is on for development."""
+    if settings.use_mock_llm:
+        return {}
+    return {"backend": {"$nin": NOT_REAL_BACKENDS}}
 
 
 class SentimentRepository:
@@ -68,6 +80,7 @@ class SentimentRepository:
                 sentiment=document.sentiment,
                 emotion=document.emotion,
                 reason=document.reason,
+                backend=document.backend,
                 created_at=document.created_at
             )
         except Exception as e:
@@ -112,7 +125,7 @@ class SentimentRepository:
         """
         try:
             cursor = self.collection.find(
-                {"symbol": symbol.upper()}
+                {"symbol": symbol.upper(), **_real_scores()}
             ).sort("published", -1).skip(skip).limit(limit)
             
             documents = await cursor.to_list(length=limit)
@@ -137,7 +150,7 @@ class SentimentRepository:
             List of recent sentiment documents.
         """
         try:
-            cursor = self.collection.find().sort(
+            cursor = self.collection.find(_real_scores()).sort(
                 "created_at", -1
             ).skip(skip).limit(limit)
             
@@ -168,6 +181,7 @@ class SentimentRepository:
         """
         try:
             query: dict[str, Any] = {
+                **_real_scores(),
                 "published": {
                     "$gte": start_date,
                     "$lte": end_date
@@ -209,6 +223,7 @@ class SentimentRepository:
         """
         try:
             query: dict[str, Any] = {
+                **_real_scores(),
                 "published": {
                     "$gte": start_date,
                     "$lte": end_date
@@ -234,7 +249,7 @@ class SentimentRepository:
         days: int = 7
     ) -> Optional[dict[str, Any]]:
         """
-        Calculate average sentiment for a symbol over a period.
+        Average sentiment of the articles published in the last ``days`` days.
         
         Args:
             symbol: The crypto trading pair.
@@ -252,7 +267,8 @@ class SentimentRepository:
                 {
                     "$match": {
                         "symbol": symbol.upper(),
-                        "created_at": {"$gte": start_date}
+                        "published": {"$gte": start_date},
+                        **_real_scores(),
                     }
                 },
                 {
@@ -341,5 +357,6 @@ class SentimentRepository:
             sentiment=doc["sentiment"],
             emotion=doc["emotion"],
             reason=doc["reason"],
+            backend=doc.get("backend"),
             created_at=created_at,
         )

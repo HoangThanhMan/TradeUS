@@ -149,6 +149,9 @@ services:
       # image (requirements-local.txt) and the artifacts in training/artifacts;
       # see services/sentiment-service/.env.example for the variants.
       SENTIMENT_BACKEND: ${SENTIMENT_BACKEND:-gemini}
+      # Without a key, articles are collected but stay unscored.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
       LOCAL_MODEL_VARIANT: ${LOCAL_MODEL_VARIANT:-base}
     depends_on:
       rabbitmq:

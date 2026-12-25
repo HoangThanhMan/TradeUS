@@ -11,9 +11,9 @@ Two things this script is careful about:
    ``labeled_set.jsonl`` is excluded, so the hand-labelled set stays clean for
    the student-vs-human comparison in workstream 3.
 
-2. **Teacher provenance.** ``SentimentService`` falls back to a keyword mock
-   whenever the Gemini call fails, and it stores those mock results in the same
-   collection with no marker. Training on them would produce a student that has
+2. **Teacher provenance.** ``SentimentService`` used to replace a failed Gemini
+   call with a keyword score and store it in the same collection, at first with
+   no marker. Training on them would produce a student that has
    distilled a regex, not an LLM. This script reconstructs the mock's own reason
    templates and labels every row ``gemini`` or ``mock`` accordingly, then
    refuses to write a mock-dominated export unless explicitly forced.
@@ -273,10 +273,8 @@ def render_report(report: dict[str, Any]) -> str:
     if mock_n and not gemini_n:
         lines.append(
             "**Every row in this export was produced by the keyword fallback, not "
-            "by Gemini.** `SentimentService._gemini_sentiment_analysis` catches all "
-            "exceptions and returns `_mock_sentiment_analysis`, writing the result "
-            "into `sentiments` with no marker — so a dead API key fills the "
-            "collection with keyword scores that look identical to real ones."
+            "by Gemini.** Older versions of the service stored a keyword score "
+            "whenever Gemini failed, so a dead API key filled the collection."
         )
         lines.append("")
         lines.append(
@@ -290,8 +288,8 @@ def render_report(report: dict[str, Any]) -> str:
         lines.append("")
         lines.append("1. Put a working key in `GEMINI_API_KEY`.")
         lines.append(
-            "2. Re-analyse the backlog (`POST /sentiments/analyze` per article, or "
-            "let the scheduler refill the collection)."
+            "2. Run `python -m scripts.rescore_mock --apply` and let the scheduler "
+            "score the backlog."
         )
         lines.append("3. Re-run this export and confirm the `gemini` share is ~100%.")
         lines.append("")
