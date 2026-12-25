@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.config import settings
 from app.models.schemas import NewsInput, SentimentResponse
+from app.services.gemini_client import InvalidSentimentOutput, SentimentUnavailable
 from app.services.sentiment_service import SentimentService
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,8 @@ async def _publish_sentiment_result(result: SentimentResponse) -> None:
     responses={
         201: {"description": "Sentiment analysis completed and saved"},
         400: {"description": "Invalid input data"},
-        500: {"description": "Analysis or storage failed"},
+        500: {"description": "Storage failed"},
+        503: {"description": "No model could score the article; nothing was saved"},
     }
 )
 async def analyze_news_sentiment(news_input: NewsInput) -> SentimentResponse:
@@ -89,6 +91,12 @@ async def analyze_news_sentiment(news_input: NewsInput) -> SentimentResponse:
         logger.info(f"Successfully analyzed sentiment for: {news_input.title[:50]}...")
         return result
         
+    except SentimentUnavailable as e:
+        logger.error(f"Sentiment unavailable: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Sentiment analysis is unavailable: {e}"
+        )
     except ValueError as e:
         logger.error(f"Validation error: {e}")
         raise HTTPException(
@@ -344,6 +352,16 @@ async def analyze_batch(news_items: list[NewsInput]) -> list[SentimentResponse]:
                 # Publish each result to RabbitMQ
                 await _publish_sentiment_result(result)
                 
+            except SentimentUnavailable as e:
+                logger.error(f"Failed to analyze article: {news_input.title[:30]}... - {e}")
+                if isinstance(e, InvalidSentimentOutput):
+                    continue
+                if not results:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail=f"Sentiment analysis is unavailable: {e}"
+                    )
+                break
             except Exception as e:
                 logger.error(f"Failed to analyze article: {news_input.title[:30]}... - {e}")
                 # Continue with other articles
@@ -366,6 +384,8 @@ async def analyze_batch(news_items: list[NewsInput]) -> list[SentimentResponse]:
         
         return results
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Batch analysis failed: {e}")
         raise HTTPException(

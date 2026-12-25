@@ -55,21 +55,20 @@ def describe_sentiment_backend() -> dict[str, Any]:
     """
     Report which backend will actually answer sentiment requests.
 
-    Worth surfacing: the service falls back silently between backends, so
-    without this there is no way to tell from outside whether answers are
-    coming from Gemini, the local model, or the keyword mock.
+    "none" means articles are collected but stay unscored.
     """
     info: dict[str, Any] = {
         "configured": settings.sentiment_backend,
         "use_mock_llm": settings.use_mock_llm,
     }
 
-    if settings.use_mock_llm or not settings.gemini_api_key:
+    if settings.use_mock_llm:
         info["effective"] = "mock"
         return info
 
+    api = "gemini" if settings.gemini_api_key else "none"
     if settings.sentiment_backend != "local":
-        info["effective"] = "gemini"
+        info["effective"] = api
         return info
 
     info["variant"] = settings.local_model_variant
@@ -81,10 +80,10 @@ def describe_sentiment_backend() -> dict[str, Any]:
         info["effective"] = (
             f"local:{settings.local_model_variant}"
             if model.is_loaded
-            else "gemini (local model not loaded)"
+            else f"{api} (local model not loaded)"
         )
     except Exception as exc:  # noqa: BLE001 - health must never raise
-        info["effective"] = "gemini (local backend unavailable)"
+        info["effective"] = f"{api} (local backend unavailable)"
         info["local_error"] = f"{type(exc).__name__}: {exc}"
 
     return info

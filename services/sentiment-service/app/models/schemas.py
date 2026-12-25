@@ -99,12 +99,34 @@ class SentimentAnalysisResult(BaseModel):
         None,
         description=(
             "Which backend actually produced this result: 'gemini', "
-            "'local:student', 'local:base', or 'mock'. Recorded because the "
-            "pipeline falls back silently, and without this there is no way to "
-            "tell afterwards which system scored an article."
+            "'local:student', 'local:base', or 'mock' (only with USE_MOCK_LLM)."
         ),
         examples=["gemini", "local:student", "mock"]
     )
+
+
+class SentimentLLMOutput(BaseModel):
+    """What Gemini must return. A score outside the range is an error, not a 1.0."""
+
+    symbol: str = Field(min_length=1)
+    sentiment: float = Field(ge=-1.0, le=1.0)
+    emotion: EmotionType
+    reason: str
+
+    @field_validator("symbol")
+    @classmethod
+    def normalise_symbol(cls, value: str) -> str:
+        """Accept BTC, BTC-USD and BTC/USDT; keep CRYPTO for market-wide news."""
+        symbol = value.upper().replace("-", "").replace("/", "").strip()
+        if symbol == "CRYPTO" or symbol.endswith("USDT"):
+            return symbol
+        return f"{symbol.removesuffix('USD')}USDT"
+
+    @field_validator("reason")
+    @classmethod
+    def shorten_reason(cls, value: str) -> str:
+        """A long explanation is no reason to lose the score."""
+        return value[:600]
 
 
 class SentimentDocument(BaseModel):

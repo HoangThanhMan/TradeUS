@@ -13,11 +13,8 @@ What it measures:
   - Mean latency per article, for the cost/latency comparison in workstream 3.
   - The worst disagreements, written out in full for failure analysis.
 
-It also records *which backend actually answered*. ``_analyze_sentiment``
-silently falls back to the keyword mock whenever the Gemini call raises -- a
-bad API key looks exactly like a working pipeline from the outside. This script
-counts fallbacks explicitly so a report can never accidentally credit Gemini
-for numbers the mock produced.
+It also records *which backend actually answered*, so a report can never credit
+Gemini for scores that came from the local model or from USE_MOCK_LLM.
 
 Usage:
     cd services/sentiment-service
@@ -157,29 +154,22 @@ async def run_pipeline(
     """
     Score every labelled article through the live sentiment pipeline.
 
-    Wraps the mock path with a counter first, so the caller can tell how many
-    articles Gemini actually answered.
+    Stops with SentimentUnavailable when the backend fails: a partial run is not
+    a measurement.
     """
     from app.config import settings
     from app.models.schemas import NewsInput
     from app.services.sentiment_service import SentimentService
 
-    # The mock path draws from `random`; seed it so a mock-backed run is
-    # reproducible instead of a different number every time.
+    # USE_MOCK_LLM draws from `random`; seed it so such a run is reproducible.
     random.seed(seed)
 
     service = SentimentService.__new__(SentimentService)
     service.repository = None  # never touched: we only call _analyze_sentiment
-    service._gemini_model = None
 
-    fallback_counter = {"count": 0}
-    original_mock = service._mock_sentiment_analysis
-
-    async def counting_mock(news_input):
-        fallback_counter["count"] += 1
-        return await original_mock(news_input)
-
-    service._mock_sentiment_analysis = counting_mock
+    # Pace here instead of inside the call, or the wait would count as latency.
+    interval = settings.gemini_min_interval_seconds
+    settings.gemini_min_interval_seconds = 0.0
 
     predictions: list[dict[str, Any]] = []
     for index, row in enumerate(rows, start=1):
@@ -197,11 +187,11 @@ async def run_pipeline(
             symbol_hint=row.get("symbol_hint"),
         )
 
-        before = fallback_counter["count"]
         started = time.perf_counter()
         result = await service._analyze_sentiment(news_input)
         elapsed = time.perf_counter() - started
-        used_mock = fallback_counter["count"] > before
+        if result.backend == "gemini" and index < len(rows):
+            await asyncio.sleep(max(0.0, interval - elapsed))
 
         predictions.append(
             {
@@ -218,7 +208,7 @@ async def run_pipeline(
                 "pred_emotion": result.emotion.value,
                 "pred_reason": result.reason,
                 "latency_seconds": elapsed,
-                "backend": "mock" if used_mock else "gemini",
+                "backend": result.backend,
             }
         )
 
@@ -232,9 +222,7 @@ async def run_pipeline(
         "n_gemini": backend_counts.get("gemini", 0),
         "n_mock_fallback": backend_counts.get("mock", 0),
         "effective_backend": (
-            "gemini"
-            if backend_counts.get("mock", 0) == 0
-            else ("mock" if backend_counts.get("gemini", 0) == 0 else "mixed")
+            next(iter(backend_counts)) if len(backend_counts) == 1 else "mixed"
         ),
         "seed": seed,
     }
@@ -395,8 +383,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     elif run["effective_backend"] == "mock":
         lines.append(
             f"**None of these numbers are Gemini's.** All {run['n_mock_fallback']} "
-            "articles were scored by the keyword fallback in "
-            "`SentimentService._mock_sentiment_analysis`."
+            "articles were scored by keywords, because `USE_MOCK_LLM` is on."
         )
         lines.append("")
         lines.append(
@@ -412,23 +399,10 @@ def render_markdown(report: dict[str, Any]) -> str:
                     else ""
                 )
             )
-        lines.append(
-            "- `_gemini_sentiment_analysis` catches every exception and returns the "
-            "mock result, so the service keeps answering `200 OK` with keyword "
-            "scores. Nothing downstream can tell the difference."
-        )
-        lines.append("")
-        lines.append(
-            "**Read the table below as a measurement of the fallback that is "
-            "actually running in production, not of the LLM the pipeline claims to "
-            "use.** Re-run this script with a working `GEMINI_API_KEY` to get "
-            "Gemini's real number."
-        )
     else:
         lines.append(
-            f"Mixed run: {run['n_gemini']} articles scored by Gemini, "
-            f"{run['n_mock_fallback']} by the keyword fallback. Treat the aggregate "
-            "numbers with care."
+            f"Backend: `{run['effective_backend']}`; {run['n_gemini']} of "
+            f"{report['n_articles']} articles were scored by Gemini."
         )
     lines.append("")
 

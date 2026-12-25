@@ -12,7 +12,7 @@ from app.models.schemas import (
     RedditCollectionRequest,
     YahooCollectionRequest,
 )
-from app.services.sentiment_service import SentimentService
+from app.services.pending_analysis import analyze_pending
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ async def collect_reddit_posts(
         
         # Analyze if requested
         if request.analyze_immediately and result.new_count > 0:
-            analyzed_count = await _analyze_collected_news(
+            analyzed_count = await analyze_pending(
                 DataSourceType.REDDIT,
                 result.new_count
             )
@@ -109,7 +109,7 @@ async def collect_yahoo_news(
         
         # Analyze if requested
         if request.analyze_immediately and result.new_count > 0:
-            analyzed_count = await _analyze_collected_news(
+            analyzed_count = await analyze_pending(
                 DataSourceType.YAHOO,
                 result.new_count
             )
@@ -252,7 +252,7 @@ async def analyze_pending_news(
 ) -> dict[str, Any]:
     """Analyze pending news items that haven't been processed yet."""
     try:
-        analyzed_count = await _analyze_collected_news(source, limit)
+        analyzed_count = await analyze_pending(source, limit)
         
         return {
             "analyzed_count": analyzed_count,
@@ -329,57 +329,3 @@ async def get_collector_status() -> dict[str, Any]:
         },
         "statistics": stats,
     }
-
-
-async def _analyze_collected_news(
-    source: DataSourceType | None,
-    limit: int,
-) -> int:
-    """Internal helper to analyze collected news items."""
-    from bson import ObjectId
-    from app.database import Database
-    from app.models.schemas import NewsInput
-    
-    collection = Database.get_collection("collected_news")
-    service = SentimentService()
-    
-    query: dict[str, Any] = {"analyzed": False}
-    if source:
-        query["source"] = source.value
-    
-    cursor = collection.find(query).sort("collected_at", -1).limit(limit)
-    docs = await cursor.to_list(length=limit)
-    
-    analyzed_count = 0
-    
-    for doc in docs:
-        try:
-            # Convert to NewsInput
-            news_input = NewsInput(
-                title=doc["title"],
-                content=doc["content"],
-                link=doc["link"],
-                published_date=doc["published_at"],
-            )
-            
-            # Analyze sentiment
-            result = await service.analyze_and_save(news_input)
-            
-            # Mark as analyzed
-            await collection.update_one(
-                {"_id": doc["_id"]},
-                {
-                    "$set": {
-                        "analyzed": True,
-                        "sentiment_id": result.id,
-                    }
-                }
-            )
-            
-            analyzed_count += 1
-            
-        except Exception as e:
-            logger.error(f"Failed to analyze {doc['_id']}: {e}")
-            continue
-    
-    return analyzed_count

@@ -50,20 +50,22 @@ class Settings(BaseSettings):
     mongodb_database: str = "tradex"
 
     # Google Gemini API configuration
-    # No default: a key committed to the repo is a key that gets revoked. The
-    # previous hardcoded default was suspended by Google for exactly that
-    # reason. Empty means the service falls back to the keyword mock, which is
-    # visible in /health and in each record's `backend` field.
+    # No default: a key committed to the repo is a key that gets revoked. When
+    # it is empty, articles stay unscored and /health reports it.
     gemini_api_key: str = ""
-    # gemini-1.5-flash đã bị Google gỡ. Đổi được qua env GEMINI_MODEL.
-    gemini_model: str = "gemini-3.6-flash"
-    use_mock_llm: bool = False  # Set to False to use real Gemini API
+    # Google retires models often; change it with GEMINI_MODEL. chat-agent uses
+    # another model, so the two services do not share one daily quota.
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_timeout_seconds: float = 30.0
+    # 12 calls a minute; the free tier allows 15.
+    gemini_min_interval_seconds: float = 5.0
+    # Development only: score with keywords and random noise instead of a model.
+    use_mock_llm: bool = False
 
     # Sentiment backend selection
     # "gemini" -> call the Gemini API (default; unchanged behaviour)
     # "local"  -> score with the local encoder in app/ml/local_model.py
-    # Gemini stays the fallback when local inference fails, so switching
-    # backends can degrade but never break the pipeline.
+    # Gemini is the fallback when local inference fails.
     sentiment_backend: Literal["gemini", "local"] = "gemini"
 
     # Local backend configuration (only read when sentiment_backend == "local")
@@ -97,6 +99,7 @@ class Settings(BaseSettings):
     collection_interval_seconds: int = 300  # 5 minutes (5 * 60 seconds)
     collection_limit: int = 10  # Number of items to collect per source
     collection_analyze_immediately: bool = True  # Analyze news immediately after collection
+    analysis_batch_size: int = 20  # Pending articles scored per source and run
 
     @property
     def reddit_subreddits_list(self) -> list[str]:
