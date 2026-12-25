@@ -6,6 +6,7 @@ the unit tests use it without the ML runtime.
 """
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from app.config import settings
@@ -116,6 +117,20 @@ class CandleBuffer:
         ):
             start -= 1
         return stored[start:]
+
+    def as_of(self, symbol: str, interval: str) -> str:
+        """When the newest candle closed, in UTC."""
+        closed_ms = self._candles[(symbol, interval)][-1]["openTime"] + INTERVAL_MS[interval]
+        closed = datetime.fromtimestamp(closed_ms / 1000, tz=timezone.utc)
+        return closed.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def is_behind(self, symbol: str, interval: str, now_ms: int) -> bool:
+        """Whether a candle has closed that is not here; it gets a minute to arrive."""
+        stored = self._candles.get((symbol, interval))
+        if not stored:
+            return True
+        next_close = stored[-1]["openTime"] + 2 * INTERVAL_MS[interval]
+        return now_ms > next_close + _MINUTE_MS
 
     def is_ready(self, symbol: str, interval: str) -> bool:
         """Whether the model can predict this pair from the current history."""

@@ -11,6 +11,7 @@ from app.ml.candle_buffer import MIN_CANDLES, MODEL_INTERVAL, MODEL_SYMBOL
 from app.ml.model_manager import model_manager
 from app.config import settings
 from app.services import get_sentiment_client
+from app.services.candle_backfill import is_current
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/predictions", tags=["Predictions"])
@@ -78,6 +79,7 @@ async def get_prediction(
             detail="Model not loaded. Please try again later."
         )
 
+    current = await is_current(symbol, interval)
     if not model_manager.can_predict(symbol, interval):
         buffer_status = model_manager.get_buffer_status()
         current_size = 0
@@ -97,6 +99,15 @@ async def get_prediction(
             }
         )
     
+    if not current:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"No new prices for {symbol} since "
+                f"{model_manager.buffer.as_of(symbol, interval)}"
+            ),
+        )
+
     # Fetch latest sentiment from sentiment-service before prediction
     try:
         sentiment_client = get_sentiment_client()

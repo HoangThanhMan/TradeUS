@@ -6,6 +6,7 @@ instead of closed candles once let a single open hour fill the whole buffer.
 """
 
 import asyncio
+from collections import defaultdict
 
 import httpx
 import pytest
@@ -210,3 +211,75 @@ class TestBackfill:
         )
 
         assert counts == {"BTCUSDT": 0, "BNBUSDT": 0, "ETHUSDT": 2}
+
+
+class TestIsCurrent:
+    """The live stream can stop; old candles must not pass for the last 24 hours."""
+
+    MINUTE = 60_000
+    NEXT_CLOSE = T0 + 201 * HOUR  # ``fill`` ends with the candle that closed at 200
+
+    @pytest.fixture
+    def binance(self, monkeypatch, buffer):
+        """A fake Binance and clock; ``asked`` holds the pairs it was asked for."""
+
+        class Binance:
+            asked: list[str] = []
+            now = self.NEXT_CLOSE
+            down = False
+
+            async def backfill(self, symbols, interval, timeout):
+                self.asked = [*self.asked, *symbols]
+                await asyncio.sleep(0)
+                if not self.down:
+                    newest = (self.now - T0) // HOUR - 1
+                    buffer.merge(symbols[0], interval, [candle(newest)])
+
+        fake = Binance()
+        monkeypatch.setattr(candle_backfill, "candle_buffer", buffer)
+        monkeypatch.setattr(candle_backfill, "backfill", fake.backfill)
+        monkeypatch.setattr(candle_backfill, "_now_ms", lambda: fake.now)
+        monkeypatch.setattr(candle_backfill, "_last_try", {})
+        monkeypatch.setattr(candle_backfill, "_locks", defaultdict(asyncio.Lock))
+        return fake
+
+    def check(self, times=1):
+        """Ask ``times`` times at once whether BTCUSDT is current."""
+
+        async def go():
+            return await asyncio.gather(
+                *(candle_backfill.is_current("BTCUSDT", "1h") for _ in range(times))
+            )
+
+        return asyncio.run(go())
+
+    def test_a_new_candle_gets_a_minute_to_arrive(self, buffer, binance):
+        fill(buffer)
+        binance.now = self.NEXT_CLOSE + self.MINUTE
+
+        assert self.check() == [True]
+        assert binance.asked == []
+
+    def test_a_missed_candle_is_loaded_once_for_everybody(self, buffer, binance):
+        fill(buffer)
+        binance.now = self.NEXT_CLOSE + self.MINUTE + 1
+
+        assert self.check(times=3) == [True, True, True]
+        assert binance.asked == ["BTCUSDT"]
+        assert buffer.candles("BTCUSDT", "1h")[-1]["openTime"] == T0 + 200 * HOUR
+
+    def test_an_unreachable_binance_is_asked_once_a_minute(self, buffer, binance):
+        fill(buffer)
+        binance.now, binance.down = self.NEXT_CLOSE + 5 * HOUR, True
+
+        assert self.check() == [False]
+        assert self.check() == [False]
+        assert len(binance.asked) == 1
+
+        binance.now += self.MINUTE
+        assert self.check() == [False]
+        assert len(binance.asked) == 2
+
+    def test_an_empty_buffer_is_filled(self, buffer, binance):
+        assert self.check() == [True]
+        assert binance.asked == ["BTCUSDT"]

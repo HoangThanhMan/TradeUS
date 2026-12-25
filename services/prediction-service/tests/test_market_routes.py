@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.ml.candle_buffer import CandleBuffer
 from app.routes import market_routes
+from app.services import candle_backfill
 
 HOUR = 3_600_000
 T0 = 1_766_620_800_000  # 2025-12-25T00:00:00Z
@@ -15,10 +16,25 @@ T0 = 1_766_620_800_000  # 2025-12-25T00:00:00Z
 
 @pytest.fixture
 def buffer(monkeypatch):
-    """An empty buffer behind the route."""
+    """An empty buffer behind the route, at the time the 25th candle closes."""
     fresh = CandleBuffer()
     monkeypatch.setattr(market_routes, "candle_buffer", fresh)
+    monkeypatch.setattr(candle_backfill, "candle_buffer", fresh)
+    monkeypatch.setattr(candle_backfill, "_now_ms", lambda: T0 + 25 * HOUR)
+    monkeypatch.setattr(candle_backfill, "_last_try", {})
     return fresh
+
+
+@pytest.fixture(autouse=True)
+def asked(monkeypatch):
+    """Binance cannot be reached; returns the pairs it was asked for."""
+    asked = []
+
+    async def backfill(symbols, interval, timeout):
+        asked.extend(symbols)
+
+    monkeypatch.setattr(candle_backfill, "backfill", backfill)
+    return asked
 
 
 @pytest.fixture
@@ -90,8 +106,27 @@ def test_too_little_history_is_503(client, buffer):
     assert "ETHUSDT" in response.json()["detail"]
 
 
-def test_unknown_symbol_is_404(client, buffer):
+def test_unknown_symbol_is_404(client, buffer, asked):
     response = client.get("/market/snapshot?symbol=DOGEUSDT")
 
     assert response.status_code == 404
     assert "DOGEUSDT" in response.json()["detail"]
+    assert asked == []
+
+
+def test_a_supported_pair_without_candles_is_503(client, buffer, asked):
+    """404 would tell the chat agent that this coin does not exist here."""
+    response = client.get("/market/snapshot?symbol=ETHUSDT")
+
+    assert response.status_code == 503
+    assert asked == ["ETHUSDT"]
+
+
+def test_old_prices_are_not_the_last_24_hours(client, buffer, monkeypatch):
+    fill(buffer, [100.0 + i for i in range(25)])
+    monkeypatch.setattr(candle_backfill, "_now_ms", lambda: T0 + 30 * HOUR)
+
+    response = client.get("/market/snapshot?symbol=ETHUSDT")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "No new prices for ETHUSDT since 2025-12-26T01:00:00Z"
