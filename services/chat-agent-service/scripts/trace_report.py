@@ -57,7 +57,7 @@ def render(turns: list[Record], days: int) -> str:
         f"| Cancelled by the user | {share(outcomes['cancelled'])} |",
         f"| Crashed | {share(outcomes['crashed'])} |",
         f"| Shown with a figure or source that is not in the data | {share(unverified)} |",
-        f"| Invented figures replaced by a lookup | {share(discarded)} |",
+        f"| Invented or outdated figures replaced by a lookup | {share(discarded)} |",
         f"| First text after, p50 / p95 | {_seconds([t['first_text_ms'] for t in answers])} |",
         f"| Whole answer after, p50 / p95 | {_seconds([t['total_ms'] for t in answers])} |",
         f"| Tokens per turn / in total | {sum(tokens) / len(turns):,.0f} / {sum(tokens):,} |",

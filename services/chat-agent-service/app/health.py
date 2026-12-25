@@ -7,6 +7,7 @@ That makes "is it up?" the wrong question, so these endpoints report *which*
 dependencies are actually answering, not just an aggregate boolean.
 """
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
@@ -80,7 +81,7 @@ async def health_check(request: Request) -> dict[str, Any]:
     """Service health plus the state of every dependency the agent uses."""
     prediction = await _check_http_service(settings.prediction_service_url, "/health")
     sentiment = await _check_http_service(settings.sentiment_service_url, "/health")
-    qdrant = _check_qdrant()
+    qdrant = await asyncio.to_thread(_check_qdrant)
     indexer = request.app.state.indexer
     news_index = indexer.status() if indexer else {"status": "off"}
 
@@ -115,7 +116,7 @@ async def readiness_check() -> dict[str, Any]:
     as long as it can serve a request at all. Tool availability shows up in
     /health, not here.
     """
-    qdrant = _check_qdrant()
+    qdrant = await asyncio.to_thread(_check_qdrant)
     return {
         "status": "ready",
         "qdrant": qdrant["status"],

@@ -49,7 +49,8 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 
 - **BTCUSDT 1h only**: The checkpoint was trained on this pair; any other pair or interval gets a 422
 - **Closed candles only**: Updates of an unfinished candle are dropped, and a gap in the history blocks predictions until it is refilled
-- **Backfill**: Loads the last 200 hourly candles from the Binance spot API at startup and after a gap
+- **Backfill**: Loads the last 200 hourly candles from the Binance spot API at startup, after a gap, and when a request finds that the live stream has missed a candle
+- **No outdated prices**: When a closed candle is missing and cannot be loaded, snapshot and prediction answer 503 and name the time of the last price
 - **Training-equivalent indicators**: RSI, MACD and Bollinger width are tested against the `ta` library used in training
 - **Experimental signal**: The model does not beat a majority-class baseline on direction; see [eval/report.md](eval/report.md)
 
@@ -68,7 +69,7 @@ The Prediction Service is part of the TradeUS microservices architecture. It:
 - `POST /predictions/update-sentiment` - Manual sentiment update
 
 ### Market
-- `GET /market/snapshot?symbol=ETHUSDT` - Last close, 24h change and range, RSI and volatility from closed hourly candles; 404 for an unknown symbol, 503 with fewer than 25 candles
+- `GET /market/snapshot?symbol=ETHUSDT` - Last close, 24h change and range, RSI and volatility from closed hourly candles; 404 for an unknown symbol, 503 with fewer than 25 candles or without current prices
 
 ## Setup
 

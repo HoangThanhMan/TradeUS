@@ -24,6 +24,23 @@ export interface ChatEvent {
   sources?: ChatSource[];
 }
 
+// What the panel shows of an answer.
+export interface ChatAnswer {
+  content: string;
+  sources?: ChatSource[];
+  notice?: string;
+}
+
+// Text grows, and a second notice does not hide the first.
+export function addEvent<T extends ChatAnswer>(answer: T, event: ChatEvent): T {
+  const next = { ...answer, content: answer.content + (event.text ?? '') };
+  if (event.sources) next.sources = event.sources;
+  if (event.notice) {
+    next.notice = [answer.notice, event.notice].filter(Boolean).join(' ');
+  }
+  return next;
+}
+
 // The limit per minute asks for less than a minute of patience. A longer wait comes
 // from the daily limit.
 function tooManyNotice(seconds: number): string {

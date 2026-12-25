@@ -17,6 +17,7 @@ from app.main import app
 from app.ml.candle_buffer import CandleBuffer
 from app.ml.model_manager import ModelManager
 from app.rabbitmq import consumer as consumer_module
+from app.services import candle_backfill
 
 HOUR = 3_600_000
 T0 = 1_766_620_800_000
@@ -133,7 +134,28 @@ class TestPredictRoute:
         assert response.status_code == 422
         assert response.json()["detail"] == "Model was trained on BTCUSDT 1h only"
 
-    def test_missing_history_names_the_real_requirement(self, monkeypatch):
+    @pytest.fixture
+    def binance_down(self, monkeypatch):
+        async def backfill(symbols, interval, timeout):
+            pass
+
+        monkeypatch.setattr(candle_backfill, "backfill", backfill)
+        monkeypatch.setattr(candle_backfill, "_last_try", {})
+
+    def test_old_prices_are_not_extrapolated(self, monkeypatch, buffer, binance_down):
+        from app.routes import prediction_routes
+
+        buffer.merge("BTCUSDT", "1h", [json.loads(message(i).body) for i in range(200)])
+        monkeypatch.setattr(candle_backfill, "candle_buffer", buffer)
+        monkeypatch.setattr(prediction_routes.model_manager, "is_loaded", True)
+        monkeypatch.setattr(prediction_routes.model_manager, "buffer", buffer)
+
+        response = TestClient(app).get("/predictions/predict?symbol=BTCUSDT")
+
+        assert response.status_code == 503
+        assert "No new prices for BTCUSDT" in response.json()["detail"]
+
+    def test_missing_history_names_the_real_requirement(self, monkeypatch, binance_down):
         from app.routes import prediction_routes
 
         monkeypatch.setattr(prediction_routes.model_manager, "is_loaded", True)

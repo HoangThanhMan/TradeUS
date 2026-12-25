@@ -5,14 +5,14 @@ Kept apart from ``prediction_routes`` because it needs no model, and because
 these are facts while the prediction is an experiment.
 """
 
-from datetime import datetime, timezone
-
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from app.ml.candle_buffer import INTERVAL_MS, candle_buffer
+from app.config import settings
+from app.ml.candle_buffer import candle_buffer
 from app.ml.indicators import TechnicalIndicatorCalculator
+from app.services.candle_backfill import is_current
 
 router = APIRouter(prefix="/market", tags=["Market"])
 
@@ -41,9 +41,13 @@ async def get_market_snapshot(
 ) -> MarketSnapshot:
     """Price change, range, RSI and volatility over the last 24 hours."""
     symbol = symbol.upper()
-    candles = candle_buffer.candles(symbol, INTERVAL)
-    if not candles:
+    if symbol not in settings.backfill_symbols_list and not candle_buffer.candles(
+        symbol, INTERVAL
+    ):
         raise HTTPException(status_code=404, detail=f"No candles for {symbol}")
+
+    current = await is_current(symbol, INTERVAL)
+    candles = candle_buffer.candles(symbol, INTERVAL)
     if len(candles) <= HOURS:
         raise HTTPException(
             status_code=503,
@@ -53,16 +57,19 @@ async def get_market_snapshot(
             ),
         )
 
+    as_of = candle_buffer.as_of(symbol, INTERVAL)
+    if not current:
+        raise HTTPException(
+            status_code=503, detail=f"No new prices for {symbol} since {as_of}"
+        )
+
     closes = np.array([c["close"] for c in candles])
     day = candles[-HOURS:]
-    as_of_ms = candles[-1]["openTime"] + INTERVAL_MS[INTERVAL]
 
     return MarketSnapshot(
         symbol=symbol,
         interval=INTERVAL,
-        as_of=datetime.fromtimestamp(as_of_ms / 1000, tz=timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        ),
+        as_of=as_of,
         last_close=closes[-1],
         change_24h_pct=round((closes[-1] / closes[-1 - HOURS] - 1) * 100, 4),
         high_24h=max(c["high"] for c in day),

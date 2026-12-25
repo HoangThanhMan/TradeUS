@@ -6,7 +6,7 @@ model loop: tool rounds, memory, streaming order and every way a turn can break.
 """
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import anyio
 import pytest
@@ -18,6 +18,19 @@ from app.agent import Agent
 from app.config import settings
 from app.llm import LLMUnavailable
 from tests.fakes import FakeLLM, call
+
+NOW = datetime(2026, 12, 25, 9, 20, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def set_time(monkeypatch):
+    """Time stands still until a test moves it."""
+
+    def set_time(now):
+        monkeypatch.setattr(clock, "utc_now", lambda: now)
+
+    set_time(NOW)
+    return set_time
 
 
 @pytest.fixture(autouse=True)
@@ -227,10 +240,8 @@ class TestVerification:
 
         assert trace_of(events)["unverified"] == []
 
-    def test_the_current_date_is_known(self, monkeypatch):
-        now = datetime(2026, 12, 25, 7, 0, tzinfo=timezone.utc)
-        monkeypatch.setattr(clock, "utc_now", lambda: now)
-        llm = FakeLLM(["No news as of 25 December, 07:00 UTC."])
+    def test_the_current_date_is_known(self):
+        llm = FakeLLM(["No news as of 25 December, 09:20 UTC."])
 
         [events] = talk(llm, "News?")
 
@@ -293,6 +304,97 @@ class TestFiguresWithoutData:
 
         assert "4.71" not in text_of(events)
         assert trace_of(events)["backend"] == "rules"
+
+
+class TestOutdatedFigures:
+    """
+    A conversation goes on for days, and a candle closes with every hour.
+
+    Asked for the price again 20 hours later, the live model repeated the old one from
+    its memory, and the old one was in the data.
+    """
+
+    def ask_twice(self, llm, set_time, *, pause, questions=("How is ETH?", "How is ETH?")):
+        """The events of the second turn, which comes ``pause`` after the first."""
+
+        async def conversation():
+            memory = InMemorySaver()
+            agent = Agent(llm, lambda: memory)
+            async for _ in agent.run_turn(questions[0], thread_id="thread"):
+                pass
+            set_time(NOW + pause)
+            return [e async for e in agent.run_turn(questions[1], thread_id="thread")]
+
+        return asyncio.run(conversation())
+
+    def test_within_the_hour_no_new_lookup_is_needed(self, set_time, stub_tools):
+        llm = FakeLLM(
+            [call("get_market_snapshot", symbol="ETH")],
+            ["ETH is at $2,000."],
+            ["Still $2,000."],
+        )
+
+        events = self.ask_twice(llm, set_time, pause=timedelta(minutes=39))
+
+        assert text_of(events) == "Still $2,000."
+        assert len(stub_tools) == 1
+
+    @pytest.mark.parametrize("pause", [timedelta(minutes=40), timedelta(days=1)])
+    def test_later_the_price_is_looked_up_again(self, set_time, stub_tools, pause):
+        llm = FakeLLM(
+            [call("get_market_snapshot", symbol="ETH")],
+            ["ETH is at $2,000."],
+            ["ETH is at $2,000, as I said."],
+            [call("get_market_snapshot", symbol="ETH")],
+            ["ETH is at $2,000 again."],
+        )
+
+        events = self.ask_twice(llm, set_time, pause=pause)
+
+        assert text_of(events) == "ETH is at $2,000 again."
+        assert llm.requests[3].tool_use == "required"
+        assert len(stub_tools) == 2
+
+    def test_yesterdays_articles_are_not_the_latest_news(self, set_time):
+        llm = FakeLLM(
+            [call("search_news", query="etf")],
+            ["Inflows rose [1]."],
+            ["The latest news is that inflows rose [1]."],
+            [call("search_news", query="solana")],
+            ["Solana fell [2], after inflows rose [1]."],
+        )
+
+        events = self.ask_twice(
+            llm, set_time, pause=timedelta(days=1), questions=("ETF news?", "And the latest?")
+        )
+
+        assert text_of(events) == "Solana fell [2], after inflows rose [1]."
+        assert trace_of(events)["unverified"] == []
+
+    def test_after_a_lookup_old_and_new_may_be_compared(self, set_time):
+        llm = FakeLLM(
+            [call("get_market_snapshot", symbol="ETH")],
+            ["ETH is at $2,000."],
+            [call("search_news", query="etf")],
+            ["Yesterday ETH was at $2,000. Inflows rose [1]."],
+        )
+
+        events = self.ask_twice(llm, set_time, pause=timedelta(days=1))
+
+        assert trace_of(events)["unverified"] == []
+
+    def test_what_the_user_said_does_not_go_out_of_date(self, set_time, stub_tools):
+        llm = FakeLLM(["Noted."], ["You paid $1,750."])
+
+        events = self.ask_twice(
+            llm,
+            set_time,
+            pause=timedelta(days=1),
+            questions=("I paid 1,750 for my ETH.", "What did I pay?"),
+        )
+
+        assert text_of(events) == "You paid $1,750."
+        assert stub_tools == []
 
 
 class TestMemory:

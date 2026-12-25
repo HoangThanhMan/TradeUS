@@ -2,13 +2,14 @@
 One chat turn as a LangGraph state machine.
 
     START ─► model ◄──► tools
-               ├─► model                  it stated figures without looking them up
+               ├─► model                  it stated figures without looking them up now
                ├─► finish ─► END          the answer is complete, or it was cut off
                └─► rules ─► finish        the model failed before its first word
 
-Until data was read for a question, the model's text is held back and checked. After
-that it is streamed, and ``finish`` checks it, names the sources and remembers the
-turn, unless it was cut off. Nodes write events with ``get_stream_writer()``.
+Until data was read for a question, the model's text is held back and checked; data it
+remembers from an earlier hour does not count. After that it is streamed, and
+``finish`` checks it, names the sources and remembers the turn, unless it was cut off.
+Nodes write events with ``get_stream_writer()``.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ class PastTurn(TypedDict):
 
     messages: list[str]
     sources: list[Source]  # the articles its searches found
+    hour: str  # when it was asked
 
 
 class ChatState(TypedDict, total=False):
@@ -57,6 +59,7 @@ class ChatState(TypedDict, total=False):
 
     messages: list[str]  # the current turn
     sources: list[Source]
+    hour: str
     rounds: int  # tool rounds of the current turn
     turns: list[PastTurn]  # oldest first
 
@@ -78,7 +81,12 @@ class Turn:
 
 def new_turn(question: str) -> ChatState:
     """The input that starts a turn; what is remembered stays as it is."""
-    return {"messages": [_dump(_text("user", question))], "sources": [], "rounds": 0}
+    return {
+        "messages": [_dump(_text("user", question))],
+        "sources": [],
+        "hour": f"{clock.utc_now():%Y-%m-%d %H}",
+        "rounds": 0,
+    }
 
 
 def build_graph(
@@ -140,7 +148,7 @@ def build_graph(
                 return Command(goto="finish")
             return Command(goto="rules")
 
-        if problems := _compare(draft, state, turn).problems:
+        if problems := _compare(draft, state, turn, this_hour_only=True).problems:
             turn.trace.discarded += problems
             if not wants_tools:
                 turn.must_look_up = True
@@ -205,7 +213,9 @@ def build_graph(
 
         if turn.cut_off:
             return {"messages": [], "sources": []}
-        past = PastTurn(messages=state["messages"], sources=state["sources"])
+        past = PastTurn(
+            messages=state["messages"], sources=state["sources"], hour=state["hour"]
+        )
         turns = [*state.get("turns", []), past]
         return {"turns": turns[-HISTORY_TURNS:], "messages": [], "sources": []}
 
@@ -228,12 +238,23 @@ def _shown(state: ChatState) -> tuple[list[types.Content], list[Source]]:
     return contents, [source for turn in turns for source in turn["sources"]]
 
 
-def _compare(text: str, state: ChatState, turn: Turn) -> Grounding:
-    """Look for figures and sources in ``text`` that the model was never shown."""
+def _compare(
+    text: str, state: ChatState, turn: Turn, *, this_hour_only: bool = False
+) -> Grounding:
+    """
+    Look for figures and sources in ``text`` that the model was never shown.
+
+    ``this_hour_only`` leaves out what it was shown in an earlier hour: a candle has
+    closed since then, so the prices are out of date.
+    """
     contents, sources = _shown(state)
+    questions = _questions(contents)
+    if this_hour_only:
+        turns = [past for past in state.get("turns", []) if past.get("hour") == state["hour"]]
+        contents, sources = _shown({**state, "turns": turns})
     return check_answer(
         text,
-        _questions(contents),
+        questions,
         [
             *_tool_results(contents),
             {"arguments": {}, "result": [turn.current_price, clock.utc_now()]},

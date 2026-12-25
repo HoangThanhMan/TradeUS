@@ -7,6 +7,7 @@ one eager user could otherwise use up the assistant for everybody.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -29,19 +30,22 @@ class Limits:
         self._clock = clock
         self._by_user: dict[str, deque[float]] = {}
         self._with_model: deque[float] = deque()
+        self._lock = threading.Lock()  # requests are checked in a pool of threads
 
     def admit(self, user_id: str) -> float:
         """Count a question; when it is one too many, the seconds to wait instead."""
-        oldest = self._clock() - WINDOW_SECONDS
-        self._by_user = {
-            user: times for user, times in self._by_user.items() if times[-1] > oldest
-        }
-        times = self._by_user.setdefault(user_id, deque())
-        return self._count(times, self._per_user)
+        with self._lock:
+            oldest = self._clock() - WINDOW_SECONDS
+            self._by_user = {
+                user: times for user, times in self._by_user.items() if times[-1] > oldest
+            }
+            times = self._by_user.setdefault(user_id, deque())
+            return self._count(times, self._per_user)
 
     def take_model(self) -> bool:
         """Count an answer by the model; False when this minute has none left."""
-        return self._count(self._with_model, self._overall) == 0
+        with self._lock:
+            return self._count(self._with_model, self._overall) == 0
 
     def _count(self, times: deque[float], limit: int) -> float:
         now = self._clock()

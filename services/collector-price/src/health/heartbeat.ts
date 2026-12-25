@@ -17,11 +17,12 @@ export class Heartbeat {
     private readonly now: () => number = Date.now,
   ) {}
 
-  beat(): void {
+  /** Resolves once the time is written; it never fails, so nobody has to wait. */
+  async beat(): Promise<void> {
     const now = this.now();
     if (now - this.lastWrite < this.minIntervalMs) return;
     this.lastWrite = now;
     // Best effort: a failed write only makes the next healthcheck fail.
-    writeFile(this.path, String(now)).catch(() => undefined);
+    await writeFile(this.path, String(now)).catch(() => undefined);
   }
 }

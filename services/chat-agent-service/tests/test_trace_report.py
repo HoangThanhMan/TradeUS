@@ -75,7 +75,7 @@ def test_answers_and_drafts_that_are_not_in_the_data_are_counted():
     text = render([turn(), warned, replaced, replaced], days=7)
 
     assert "| Shown with a figure or source that is not in the data | 1 (25%) |" in text
-    assert "| Invented figures replaced by a lookup | 2 (50%) |" in text
+    assert "| Invented or outdated figures replaced by a lookup | 2 (50%) |" in text
 
 
 def test_nothing_recorded():

@@ -90,7 +90,7 @@ flowchart TB
   T --- P[("prediction-service<br/>24-hour market data")]
   T --- S[("sentiment-service<br/>mood of the news")]
   T --- Q[("Qdrant<br/>news articles")]
-  M -- "draft has invented figures" --> V["ask again, a tool is required"]
+  M -- "figures without current data" --> V["ask again, a tool is required"]
   V --> M
   M -- "model unavailable" --> R["rules: answer without a model"]
   M -- "answer" --> F["finish: sources, check of every figure"]
@@ -106,7 +106,7 @@ flowchart TB
 | `search_news(query, days?, sort?, limit?)` | Qdrant: articles by meaning, optionally the latest first |
 
 - **Answers can be checked.** The model cites articles by number and never sees a link; the links under an answer come from the index. Every figure is compared with what the tools returned, and one that is not there is named in a notice.
-- **No figures without data.** An answer for which nothing was looked up is held back. If it contains a figure that is not in the data, nobody sees it and the model has to call a tool.
+- **No figures without data.** An answer for which nothing was looked up is held back. If it contains a figure that is not in the data, nobody sees it and the model has to call a tool. Data from earlier in the conversation counts only within the same hour.
 - **Text streams while it is written**, and conversations are remembered for 7 days, so "and ETH?" works.
 - **A failure never becomes a made-up answer.** When Gemini is unavailable, fixed rules answer from the same tools and say that no model wrote the text.
 - **Use is limited and recorded.** Only signed-in users can ask: 5 questions a minute and 200,000 tokens a day each. Every turn leaves a record of its tools, tokens, cost and speed, without the question; the user appears only as a keyed hash.

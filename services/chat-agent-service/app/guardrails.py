@@ -86,8 +86,9 @@ _NOT_CLAIMS = re.compile(
     r"|\b\d+(?:st|nd|rd|th)\b",
     re.MULTILINE,
 )
-# About the search itself: article 5 must not excuse "rose 5%".
-_NOT_DATA = {"n", "count", "relevance", "candles", "link", "note"}
+# About the search itself: article 5 must not excuse "rose 5%", and the query is the
+# model's own text.
+_NOT_DATA = {"n", "count", "query", "relevance", "candles", "link", "note"}
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?")
 
 # Said without looking anything up: the 24-hour window of every snapshot, the usual
@@ -198,7 +199,7 @@ def _tolerance(value: float, decimals: int) -> float:
     49,400 may stand for 49,372. 50,000 may not: with one significant digit it
     would stand for almost any price.
     """
-    if decimals or value == 0:
+    if decimals or value == 0 or math.isinf(value):  # more than 308 digits
         return 0.5 * 10**-decimals
     text = str(int(value))
     significant = text.rstrip("0")
