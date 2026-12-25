@@ -142,7 +142,11 @@ class TestOutcome:
         assert record["error"] == "HTTP 503"
         assert record["tokens"] == 120 + 101
 
-    def test_the_rules_took_over(self, collection, news):
+    def test_the_rules_took_over(self, collection, news, monkeypatch):
+        async def unavailable(symbol):
+            return {"error": "market data unavailable"}
+
+        monkeypatch.setitem(tools.TOOL_REGISTRY, "get_market_snapshot", unavailable)
         llm = FakeLLM([LLMUnavailable("HTTP 429")])
         asyncio.run(ask(Agent(llm, traces=TraceStore(collection)), collection))
 
