@@ -190,9 +190,6 @@ function NotificationItem({ notification: n }: { notification: AnyNotification }
             {n.subject || 'Email notification'}
           </span>
         </div>
-        <p className="text-[11px] text-gray-500 truncate mt-0.5">
-          To: {n.to}
-        </p>
         <p className="text-[10px] text-gray-400 mt-0.5">
           {isSent ? '✓ Delivered' : '✗ Failed'} · {timeAgo(n._timestamp)}
         </p>

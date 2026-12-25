@@ -7,9 +7,23 @@ import {
   Body,
   Query,
   UseGuards,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard } from '@tradeus/auth-shared';
+import { CurrentUser, JwtAuthGuard, Roles } from '@tradeus/auth-shared';
+import { UserRole } from '@tradeus/shared-types';
+import type { IJwtPayload } from '@tradeus/shared-types';
+
+/**
+ * The user the token belongs to. An id in the request proves nothing, so it may only
+ * repeat that one.
+ */
+function ownId(user: IJwtPayload, requested?: string): string {
+  if (requested && requested !== user.userId) {
+    throw new ForbiddenException('These subscriptions belong to another user');
+  }
+  return user.userId;
+}
 
 /**
  * Proxy controller for Symbol Subscription Service
@@ -21,51 +35,60 @@ export class SubscriptionProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
   @Post()
-  async subscribe(@Body() body: { user_id: string; symbol: string }) {
+  async subscribe(
+    @CurrentUser() user: IJwtPayload,
+    @Body() body: { user_id?: string; symbol: string },
+  ) {
     return this.proxyService.forward(ServiceName.SUBSCRIPTION, {
       method: 'POST',
       path: '/api/subscriptions/',
-      data: body,
+      data: { user_id: ownId(user, body.user_id), symbol: body.symbol },
     });
   }
 
   @Delete()
   async unsubscribe(
+    @CurrentUser() user: IJwtPayload,
     @Query('user_id') userId: string,
     @Query('symbol') symbol: string,
   ) {
     return this.proxyService.forward(ServiceName.SUBSCRIPTION, {
       method: 'DELETE',
       path: '/api/subscriptions/',
-      query: { user_id: userId, symbol },
+      query: { user_id: ownId(user, userId), symbol },
     });
   }
 
   @Get('user/:userId')
-  async getUserSubscriptions(@Param('userId') userId: string) {
+  async getUserSubscriptions(
+    @CurrentUser() user: IJwtPayload,
+    @Param('userId') userId: string,
+  ) {
     return this.proxyService.forward(ServiceName.SUBSCRIPTION, {
       method: 'GET',
-      path: `/api/subscriptions/user/${userId}`,
+      path: `/api/subscriptions/user/${ownId(user, userId)}`,
     });
   }
 
   @Get('symbol/:symbol/subscribers')
+  @Roles(UserRole.ADMIN)
   async getSymbolSubscribers(@Param('symbol') symbol: string) {
     return this.proxyService.forward(ServiceName.SUBSCRIPTION, {
       method: 'GET',
-      path: `/api/subscriptions/symbol/${symbol}/subscribers`,
+      path: `/api/subscriptions/symbol/${encodeURIComponent(symbol)}/subscribers`,
     });
   }
 
   @Get('check')
   async checkSubscription(
+    @CurrentUser() user: IJwtPayload,
     @Query('user_id') userId: string,
     @Query('symbol') symbol: string,
   ) {
     return this.proxyService.forward(ServiceName.SUBSCRIPTION, {
       method: 'GET',
       path: '/api/subscriptions/check',
-      query: { user_id: userId, symbol },
+      query: { user_id: ownId(user, userId), symbol },
     });
   }
 }

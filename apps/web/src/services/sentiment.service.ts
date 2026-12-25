@@ -61,24 +61,6 @@ export interface AverageSentimentResponse {
   };
 }
 
-/**
- * Collect reddit request type
- */
-export interface CollectRedditRequest {
-  subreddits?: string[];
-  limit?: number;
-  sort?: 'hot' | 'new' | 'top' | 'rising';
-  analyze_immediately?: boolean;
-}
-
-/**
- * Collect yahoo request type
- */
-export interface CollectYahooRequest {
-  symbols?: string[];
-  analyze_immediately?: boolean;
-}
-
 export const sentimentService = {
   /**
    * Get recent sentiment analyses
@@ -159,42 +141,6 @@ export const sentimentService = {
       );
       return response.data;
     });
-  },
-
-  /**
-   * Trigger Reddit news collection
-   * @param request - Collection parameters
-   */
-  collectReddit: async (request?: CollectRedditRequest): Promise<any> => {
-    try {
-      const response = await axios.post(
-        `${API_URL}/collect/reddit`,
-        request || {},
-        getAuthHeaders(),
-      );
-      return response.data;
-    } catch (error: any) {
-      console.error('Failed to collect Reddit posts:', error);
-      throw error.response ? error.response.data : error;
-    }
-  },
-
-  /**
-   * Trigger Yahoo Finance news collection
-   * @param request - Collection parameters
-   */
-  collectYahoo: async (request?: CollectYahooRequest): Promise<any> => {
-    try {
-      const response = await axios.post(
-        `${API_URL}/collect/yahoo`,
-        request || {},
-        getAuthHeaders(),
-      );
-      return response.data;
-    } catch (error: any) {
-      console.error('Failed to collect Yahoo news:', error);
-      throw error.response ? error.response.data : error;
-    }
   },
 
   /**

@@ -25,6 +25,18 @@ All routes are served under the global prefix `/api/v1`.
 
 `GET /api/v1/health` is public and returns `{ status, service, timestamp }`.
 
+### Who may call what
+
+The Python services check nobody, so the rules below exist only here. They are
+tested in `src/proxy/controllers/access.spec.ts`.
+
+| Routes | Allowed |
+| --- | --- |
+| Reading `/sentiments` and `/predictions` | every logged-in user |
+| `POST /sentiments/analyze`, `POST /sentiments/batch`, all of `/collect`, `POST /predictions/update-sentiment` | admins. A stored score moves the average everybody sees and can email its link to all subscribers |
+| `/subscriptions` | the user in the token. Another `user_id` in the request is refused with 403 |
+| `GET /subscriptions/symbol/:symbol/subscribers` | admins |
+
 ## Configuration
 
 See `src/config/configuration.ts`.

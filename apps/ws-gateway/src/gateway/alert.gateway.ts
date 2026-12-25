@@ -170,10 +170,11 @@ export class AlertGateway
         `[${this.instanceId}] Emitted sentiment alert for ${data.symbol} (notified=${data.notified_count})`,
       );
     } else if (data.type === 'email_status') {
-      // Emit email status to global room
+      // Emit email status to global room. Anyone can listen there without a login,
+      // so the recipient's address stays out.
       const eventPayload = {
         type: 'email_status',
-        data,
+        data: { type: data.type, subject: data.subject, status: data.status },
         timestamp: event.timestamp,
         source: event.source,
       };
@@ -181,7 +182,7 @@ export class AlertGateway
       this.server.to('alerts:global').emit('alert:email_status', eventPayload);
 
       this.logger.log(
-        `[${this.instanceId}] Emitted email status: ${data.status} to ${data.to}`,
+        `[${this.instanceId}] Emitted email status: ${data.status}`,
       );
     }
   }

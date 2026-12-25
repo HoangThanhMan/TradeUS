@@ -15,7 +15,6 @@ export interface AlertNotification {
 
 export interface EmailStatusNotification {
   type: 'email_status';
-  to: string;
   subject: string;
   status: 'sent' | 'failed';
 }

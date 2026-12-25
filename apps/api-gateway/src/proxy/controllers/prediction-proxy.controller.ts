@@ -6,7 +6,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard, Public } from '@tradeus/auth-shared';
+import { JwtAuthGuard, Public, Roles } from '@tradeus/auth-shared';
+import { UserRole } from '@tradeus/shared-types';
 
 /**
  * Proxy controller for Prediction Service APIs
@@ -78,9 +79,11 @@ export class PredictionProxyController {
   }
 
   /**
-   * Manually update sentiment for a symbol (for testing)
+   * Manually update sentiment for a symbol (for testing). Every user's prediction
+   * uses the value.
    */
   @Post('update-sentiment')
+  @Roles(UserRole.ADMIN)
   async updateSentiment(
     @Query('symbol') symbol: string,
     @Query('sentiment') sentiment: number,

@@ -8,11 +8,16 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProxyService, ServiceName } from '../proxy.service';
-import { JwtAuthGuard } from '@tradeus/auth-shared';
+import { JwtAuthGuard, Roles } from '@tradeus/auth-shared';
+import { UserRole } from '@tradeus/shared-types';
 
 /**
  * Proxy controller for Sentiment Service APIs
  * Routes: /sentiments/* and /collect/*
+ *
+ * Scoring an article stores it, moves the average and can send an email alert with
+ * its link to every subscriber, so only admins may do it. The service collects and
+ * scores news on its own schedule.
  */
 
 // ============= SENTIMENT ROUTES =============
@@ -23,6 +28,7 @@ export class SentimentProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
   @Post('analyze')
+  @Roles(UserRole.ADMIN)
   async analyzeSentiment(@Body() newsInput: any) {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'POST',
@@ -60,7 +66,7 @@ export class SentimentProxyController {
   async getSentimentById(@Param('sentimentId') sentimentId: string) {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'GET',
-      path: `/sentiments/${sentimentId}`,
+      path: `/sentiments/${encodeURIComponent(sentimentId)}`,
     });
   }
 
@@ -72,7 +78,7 @@ export class SentimentProxyController {
   ) {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'GET',
-      path: `/sentiments/symbol/${symbol}`,
+      path: `/sentiments/symbol/${encodeURIComponent(symbol)}`,
       query: { limit, skip },
     });
   }
@@ -84,12 +90,13 @@ export class SentimentProxyController {
   ) {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'GET',
-      path: `/sentiments/symbol/${symbol}/average`,
+      path: `/sentiments/symbol/${encodeURIComponent(symbol)}/average`,
       query: { days },
     });
   }
 
   @Post('batch')
+  @Roles(UserRole.ADMIN)
   async analyzeBatch(@Body() newsItems: any[]) {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'POST',
@@ -103,6 +110,7 @@ export class SentimentProxyController {
 
 @Controller('collect')
 @UseGuards(JwtAuthGuard)
+@Roles(UserRole.ADMIN)
 export class CollectorProxyController {
   constructor(private readonly proxyService: ProxyService) {}
 
@@ -164,7 +172,7 @@ export class CollectorProxyController {
   async getCollectionStats() {
     return this.proxyService.forward(ServiceName.SENTIMENT, {
       method: 'GET',
-      path: '/collect/stats',
+      path: '/collect/status',
     });
   }
 }
